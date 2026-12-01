@@ -4,6 +4,8 @@ mod destructive_change_checker;
 mod renderer;
 mod schema_calculator;
 mod schema_differ;
+#[expect(dead_code, reason = "first used by the single-transaction apply (tasklet D-2)")]
+pub(crate) mod single_transaction_script;
 
 use base64::prelude::*;
 use connector as imp;
