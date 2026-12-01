@@ -67,7 +67,7 @@ jobs:
           echo "sha=$commit" >> "$GITHUB_OUTPUT"
 
       - name: Checkout ${{ steps.commit.outputs.sha }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ steps.commit.outputs.sha }}
           persist-credentials: false
@@ -142,7 +142,7 @@ jobs:
           fi
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: schema-engine-${{ matrix.target.name }}-${{ steps.commit.outputs.sha }}
           path: out/
