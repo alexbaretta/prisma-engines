@@ -14,18 +14,26 @@ pub struct DbClock<'a> {
     pub(crate) at_utc: bool,
 }
 
-/// `clock_timestamp()`, shifted by `offset_seconds` when given
-/// (`clock_timestamp() + make_interval(secs => $n)`), and converted with `AT TIME ZONE 'UTC'`
-/// when `at_utc` is set (after the shift).
+/// The clock as read once per statement: PostgreSQL renders a statement-level CTE,
+/// `WITH "__prisma_clock" AS (SELECT clock_timestamp() AS "statement_timestamp")`, and every clock in the statement
+/// as a read of it, shifted by `offset_seconds` when given (`+ make_interval(secs => $n)`) and then
+/// converted with `AT TIME ZONE 'UTC'` when `at_utc` is set. Every clock in a statement is the
+/// same instant, and a comparison with it can use an index.
 ///
 /// ```rust
 /// # use quaint::{ast::*, visitor::{Visitor, Postgres}};
 /// # fn main() -> Result<(), quaint::error::Error> {
 /// let (sql, _) = Postgres::build(Select::default().value(db_clock(None, false)))?;
-/// assert_eq!("SELECT clock_timestamp()", sql);
+/// assert_eq!(
+///     r#"WITH "__prisma_clock" AS (SELECT clock_timestamp() AS "statement_timestamp") SELECT (SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock")"#,
+///     sql
+/// );
 ///
 /// let (sql, params) = Postgres::build(Select::default().value(db_clock(Some(Value::double(60.0).into()), true)))?;
-/// assert_eq!("SELECT ((clock_timestamp() + make_interval(secs => $1)) AT TIME ZONE 'UTC')", sql);
+/// assert_eq!(
+///     r#"WITH "__prisma_clock" AS (SELECT clock_timestamp() AS "statement_timestamp") SELECT (((SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock") + make_interval(secs => $1)) AT TIME ZONE 'UTC')"#,
+///     sql
+/// );
 /// assert_eq!(vec![Value::double(60.0)], params);
 /// # Ok(())
 /// # }

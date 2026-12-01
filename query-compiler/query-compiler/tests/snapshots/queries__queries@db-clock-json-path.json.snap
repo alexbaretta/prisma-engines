@@ -2,7 +2,6 @@
 source: query-compiler/query-compiler/tests/queries.rs
 expression: pretty
 input_file: query-compiler/query-compiler/tests/data/db-clock-json-path.json
-snapshot_kind: text
 ---
 dataMap {
     id: BigInt (id)
@@ -11,7 +10,9 @@ dataMap {
     seenAt: DateTime? (seenAt)
     doc: Json (doc)
 }
-query «SELECT "t0"."id", "t0"."issuedAt", "t0"."expiresAt", "t0"."seenAt",
-       "t0"."doc" FROM "public"."Token" AS "t0" WHERE (("t0"."doc"#>>ARRAY[$1,
-       $2]::text[]))::timestamptz > clock_timestamp()»
+query «WITH "__prisma_clock" AS (SELECT clock_timestamp() AS
+       "statement_timestamp") SELECT "t0"."id", "t0"."issuedAt",
+       "t0"."expiresAt", "t0"."seenAt", "t0"."doc" FROM "public"."Token" AS "t0"
+       WHERE (("t0"."doc"#>>ARRAY[$1, $2]::text[]))::timestamptz > (SELECT
+       "__prisma_clock"."statement_timestamp" FROM "__prisma_clock")»
 params [const(String("grant")), const(String("until"))]

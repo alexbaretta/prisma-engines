@@ -15,7 +15,17 @@ use std::{fmt, ops::Deref};
 /// can be used directly with the database.
 pub struct Postgres<'a> {
     query_template: QueryTemplate<Value<'a>>,
+    /// Prisma Lossless fork (feature A): whether the statement reads the database clock, so the
+    /// clock's CTE must be defined at its start.
+    uses_db_clock: bool,
 }
+
+/// Prisma Lossless fork (feature A): the statement-level CTE that reads the server clock once.
+/// PostgreSQL never inlines a CTE that calls a volatile function, so every reference sees the same
+/// instant; each reference is an uncorrelated scalar subquery (an InitPlan), so a comparison with it
+/// can be an index condition.
+const DB_CLOCK_CTE: &str = r#""__prisma_clock" AS (SELECT clock_timestamp() AS "statement_timestamp")"#;
+const DB_CLOCK_READ: &str = r#"(SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock")"#;
 
 impl<'a> Postgres<'a> {
     /// Expression that evaluates to the current PostgreSQL version.
@@ -58,6 +68,28 @@ impl<'a> Postgres<'a> {
     }
 }
 
+/// Prisma Lossless fork (feature A): defines the clock's CTE at the start of a rendered statement
+/// that reads the clock, as the first entry of its own `WITH` if it has one.
+fn define_db_clock<P>(template: &mut QueryTemplate<P>) {
+    use query_template::Fragment;
+
+    if let Some(Fragment::StringChunk { chunk }) = template.fragments.first_mut() {
+        for with in ["WITH RECURSIVE ", "WITH "] {
+            if let Some(rest) = chunk.strip_prefix(with) {
+                *chunk = format!("{with}{DB_CLOCK_CTE}, {rest}");
+                return;
+            }
+        }
+    }
+
+    template.fragments.insert(
+        0,
+        Fragment::StringChunk {
+            chunk: format!("WITH {DB_CLOCK_CTE} "),
+        },
+    );
+}
+
 impl<'a> Visitor<'a> for Postgres<'a> {
     const C_BACKTICK_OPEN: &'static str = "\"";
     const C_BACKTICK_CLOSE: &'static str = "\"";
@@ -72,9 +104,14 @@ impl<'a> Visitor<'a> for Postgres<'a> {
                 prefix: "$",
                 has_numbering: true,
             }),
+            uses_db_clock: false,
         };
 
         Postgres::visit_query(&mut this, query.into())?;
+
+        if this.uses_db_clock {
+            define_db_clock(&mut this.query_template);
+        }
 
         Ok(this.query_template)
     }
@@ -90,6 +127,29 @@ impl<'a> Visitor<'a> for Postgres<'a> {
 
     fn parameter_substitution(&mut self) -> visitor::Result {
         self.query_template.write_parameter();
+        Ok(())
+    }
+
+    /// `(SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock")`, shifted by the offset
+    /// (`+ make_interval(secs => $n)`) and then, for `timestamp` columns, converted with
+    /// `AT TIME ZONE 'UTC'`. The statement gets the clock's CTE (see `define_db_clock`).
+    fn visit_db_clock(&mut self, clock: DbClock<'a>) -> visitor::Result {
+        self.uses_db_clock = true;
+
+        if clock.at_utc {
+            self.write("(")?;
+        }
+        match clock.offset_seconds {
+            Some(offset) => {
+                self.write(format!("({DB_CLOCK_READ} + make_interval(secs => "))?;
+                self.visit_expression(*offset)?;
+                self.write("))")?;
+            }
+            None => self.write(DB_CLOCK_READ)?,
+        }
+        if clock.at_utc {
+            self.write(" AT TIME ZONE 'UTC')")?;
+        }
         Ok(())
     }
 
@@ -862,6 +922,91 @@ mod tests {
         }
 
         result
+    }
+
+    // Prisma Lossless fork (feature A): one clock per statement, defined once as a CTE.
+    const CLOCK_CTE: &str = r#"WITH "__prisma_clock" AS (SELECT clock_timestamp() AS "statement_timestamp") "#;
+    const CLOCK: &str = r#"(SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock")"#;
+
+    #[test]
+    fn test_db_clock_two_clocks_share_one_cte() {
+        let query = Select::from_table("t")
+            .column("id")
+            .so_that(Column::from("exp").greater_than(db_clock(None, false)))
+            .and_where(Column::from("seen").less_than(db_clock(Some(Value::double(60.0).into()), true)));
+        let (sql, params) = Postgres::build(query).unwrap();
+
+        assert_eq!(
+            format!(
+                r#"{CLOCK_CTE}SELECT "id" FROM "t" WHERE ("exp" > {CLOCK} AND "seen" < (({CLOCK} + make_interval(secs => $1)) AT TIME ZONE 'UTC'))"#
+            ),
+            sql
+        );
+        assert_eq!(vec![Value::double(60.0)], params);
+    }
+
+    #[test]
+    fn test_db_clock_in_a_subquery_is_defined_by_the_statement() {
+        let inner = Select::from_table("t")
+            .column("id")
+            .so_that(Column::from("exp").greater_than(db_clock(None, false)));
+        let query = Select::from_table(Table::from(inner).alias("w")).column(Column::from(("w", "id")));
+        let (sql, _) = Postgres::build(query).unwrap();
+
+        assert_eq!(
+            format!(r#"{CLOCK_CTE}SELECT "w"."id" FROM (SELECT "id" FROM "t" WHERE "exp" > {CLOCK}) AS "w""#),
+            sql
+        );
+    }
+
+    #[test]
+    fn test_db_clock_joins_an_existing_with() {
+        let cte = Select::default()
+            .value(val!(1).alias("val"))
+            .into_cte("one")
+            .column("val");
+        let query = Select::from_table("one")
+            .column("val")
+            .value(db_clock(None, false))
+            .with(cte);
+        let (sql, _) = Postgres::build(query).unwrap();
+
+        assert_eq!(
+            format!(
+                r#"WITH "__prisma_clock" AS (SELECT clock_timestamp() AS "statement_timestamp"), "one" ("val") AS (SELECT $1 AS "val") SELECT "val", {CLOCK} FROM "one""#
+            ),
+            sql
+        );
+    }
+
+    #[test]
+    fn test_db_clock_in_insert_and_update() {
+        let insert = Insert::single_into("t").value("exp", db_clock(None, false));
+        let (sql, _) = Postgres::build(insert).unwrap();
+        assert_eq!(format!(r#"{CLOCK_CTE}INSERT INTO "t" ("exp") VALUES ({CLOCK})"#), sql);
+
+        let update = Update::table("t")
+            .set("exp", db_clock(None, false))
+            .so_that(Column::from("exp").less_than(db_clock(None, false)));
+        let (sql, _) = Postgres::build(update).unwrap();
+        assert_eq!(
+            format!(r#"{CLOCK_CTE}UPDATE "t" SET "exp" = {CLOCK} WHERE "exp" < {CLOCK}"#),
+            sql
+        );
+    }
+
+    #[test]
+    fn test_statement_without_a_clock_has_no_clock_cte() {
+        let (sql, _) = Postgres::build(Select::from_table("t").column("id")).unwrap();
+        assert_eq!(r#"SELECT "id" FROM "t""#, sql);
+    }
+
+    #[test]
+    #[cfg(feature = "sqlite")]
+    fn test_db_clock_is_refused_by_other_visitors() {
+        let query = Select::default().value(db_clock(None, false));
+        let error = crate::visitor::Sqlite::build(query).unwrap_err();
+        assert!(error.to_string().contains("supported only on PostgreSQL"), "{error}");
     }
 
     #[test]

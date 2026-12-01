@@ -2,7 +2,6 @@
 source: query-compiler/query-compiler/tests/queries.rs
 expression: pretty
 input_file: query-compiler/query-compiler/tests/data/db-clock-create.json
-snapshot_kind: text
 ---
 transaction
    dataMap {
@@ -12,19 +11,25 @@ transaction
        seenAt: DateTime? (seenAt)
        doc: Json (doc)
    }
-   let 0 = unique (query «INSERT INTO "public"."Token"
-                          ("expiresAt","seenAt","doc") VALUES
-                          ((clock_timestamp() + make_interval(secs =>
-                          $1)),(clock_timestamp() AT TIME ZONE 'UTC'),$2)
+   let 0 = unique (query «WITH "__prisma_clock" AS (SELECT clock_timestamp() AS
+                          "statement_timestamp") INSERT INTO "public"."Token"
+                          ("expiresAt","seenAt","doc") VALUES (((SELECT
+                          "__prisma_clock"."statement_timestamp" FROM
+                          "__prisma_clock") + make_interval(secs =>
+                          $1)),((SELECT "__prisma_clock"."statement_timestamp"
+                          FROM "__prisma_clock") AT TIME ZONE 'UTC'),$2)
                           RETURNING "public"."Token"."id"»
                    params [const(String("900")), const(Json("{}"))])
    in let 0 = unique (validate (get 0)
           [ rowCountNeq 0
           ] orRaise "MISSING_RELATED_RECORD");
           0$id = mapField id (get 0)
-      in unique (query «INSERT INTO "public"."TokenUse" ("tokenId","usedAt")
-                        VALUES ($1,(clock_timestamp() AT TIME ZONE 'UTC'))
-                        RETURNING "public"."TokenUse"."id"»
+      in unique (query «WITH "__prisma_clock" AS (SELECT clock_timestamp() AS
+                        "statement_timestamp") INSERT INTO "public"."TokenUse"
+                        ("tokenId","usedAt") VALUES ($1,((SELECT
+                        "__prisma_clock"."statement_timestamp" FROM
+                        "__prisma_clock") AT TIME ZONE 'UTC')) RETURNING
+                        "public"."TokenUse"."id"»
                  params [var(0$id as BigInt)]);
       let 0 = unique (validate (get 0)
           [ rowCountNeq 0

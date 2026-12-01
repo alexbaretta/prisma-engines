@@ -2,7 +2,6 @@
 source: query-compiler/query-compiler/tests/queries.rs
 expression: pretty
 input_file: query-compiler/query-compiler/tests/data/db-clock-upsert.json
-snapshot_kind: text
 ---
 transaction
    dataMap {
@@ -18,11 +17,17 @@ transaction
    in let 5 = if (rowCountNeq 0 (get 0))
           then let 0 = unique (get 0);
                    0$id = mapField id (get 0)
-               in let 2 = unique (query «UPDATE "public"."Token" SET "seenAt" =
-                                         (clock_timestamp() AT TIME ZONE 'UTC')
-                                         WHERE ("public"."Token"."id" IN [$1,*]
-                                         AND ("public"."Token"."id" = $2 AND
-                                         1=1)) RETURNING "public"."Token"."id",
+               in let 2 = unique (query «WITH "__prisma_clock" AS (SELECT
+                                         clock_timestamp() AS
+                                         "statement_timestamp") UPDATE
+                                         "public"."Token" SET "seenAt" =
+                                         ((SELECT
+                                         "__prisma_clock"."statement_timestamp"
+                                         FROM "__prisma_clock") AT TIME ZONE
+                                         'UTC') WHERE ("public"."Token"."id" IN
+                                         [$1,*] AND ("public"."Token"."id" = $2
+                                         AND 1=1)) RETURNING
+                                         "public"."Token"."id",
                                          "public"."Token"."issuedAt",
                                          "public"."Token"."expiresAt",
                                          "public"."Token"."seenAt",
@@ -40,10 +45,14 @@ transaction
                                     params [var(2$id as BigInt),
                                             const(BigInt(1))])
                      in getFirstNonEmpty4
-          else let 1 = unique (query «INSERT INTO "public"."Token"
-                                      ("expiresAt","doc") VALUES
-                                      ((clock_timestamp() + make_interval(secs
-                                      => $1)),$2) RETURNING
+          else let 1 = unique (query «WITH "__prisma_clock" AS (SELECT
+                                      clock_timestamp() AS
+                                      "statement_timestamp") INSERT INTO
+                                      "public"."Token" ("expiresAt","doc")
+                                      VALUES (((SELECT
+                                      "__prisma_clock"."statement_timestamp"
+                                      FROM "__prisma_clock") +
+                                      make_interval(secs => $1)),$2) RETURNING
                                       "public"."Token"."id"»
                                params [const(String("60")), const(Json("{}"))])
                in let 3 = let 1 = unique (validate (get 1)

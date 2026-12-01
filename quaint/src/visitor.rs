@@ -125,6 +125,16 @@ pub trait Visitor<'a> {
     /// A walk through an `INSERT` statement
     fn visit_insert(&mut self, insert: Insert<'a>) -> Result;
 
+    /// Prisma Lossless fork (feature A): the database server's clock. Only PostgreSQL renders it
+    /// (the query compiler refuses it on other connectors before building SQL); reaching another
+    /// visitor is a bug, reported instead of rendering SQL with other semantics.
+    fn visit_db_clock(&mut self, _clock: DbClock<'a>) -> Result {
+        Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+            "The database clock is supported only on PostgreSQL.".into(),
+        ))
+        .build())
+    }
+
     /// What to use to substitute a parameter in the query.
     fn parameter_substitution(&mut self) -> Result;
 
@@ -1279,24 +1289,8 @@ pub trait Visitor<'a> {
             FunctionType::Stringify(stringify) => {
                 self.visit_stringify(stringify)?;
             }
-            // Prisma Lossless fork (feature A): PostgreSQL syntax; other connectors reject the
-            // clock in the query compiler before building SQL.
-            FunctionType::DbClock(clock) => {
-                if clock.at_utc {
-                    self.write("(")?;
-                }
-                match clock.offset_seconds {
-                    Some(offset) => {
-                        self.write("(clock_timestamp() + make_interval(secs => ")?;
-                        self.visit_expression(*offset)?;
-                        self.write("))")?;
-                    }
-                    None => self.write("clock_timestamp()")?,
-                }
-                if clock.at_utc {
-                    self.write(" AT TIME ZONE 'UTC')")?;
-                }
-            }
+            // Prisma Lossless fork (feature A): rendered by the PostgreSQL visitor only.
+            FunctionType::DbClock(clock) => self.visit_db_clock(clock)?,
             FunctionType::TimestamptzCast(cast) => {
                 self.surround_with("(", ")", |s| s.visit_expression(*cast.expr))?;
                 self.write("::timestamptz")?;

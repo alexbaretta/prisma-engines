@@ -118,7 +118,16 @@ fn compiles_the_clock_in_an_accepted_position() {
         find_tokens(json!({ "expiresAt": { "gt": clock() } })),
     )
     .unwrap();
-    assert!(plan.contains(r#""Token"."expiresAt" > clock_timestamp()"#), "{plan}");
+    // One clock per statement (F-1): the statement defines the clock's CTE and the filter reads it.
+    let sql = plan.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        sql.contains(r#"WITH "__prisma_clock" AS (SELECT clock_timestamp() AS "statement_timestamp") SELECT"#),
+        "{plan}"
+    );
+    assert!(
+        sql.contains(r#""Token"."expiresAt" > (SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock")"#),
+        "{plan}"
+    );
 }
 
 #[test]
