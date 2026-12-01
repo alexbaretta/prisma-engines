@@ -1,0 +1,24 @@
+{
+  "name": "@prisma-lossless/schema-engine-linux-x64-openssl-3.0.x",
+  "version": "0.0.0",
+  "description": "Prisma Lossless schema engine binary for Linux x64 with glibc and OpenSSL 3 (Prisma targets debian-openssl-3.0.x and rhel-openssl-3.0.x)",
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "libc": [
+    "glibc"
+  ],
+  "files": [
+    "schema-engine"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alexbaretta/prisma-engines.git",
+    "directory": "schema-engine/npm/linux-x64-openssl-3.0.x"
+  },
+  "homepage": "https://github.com/alexbaretta/prisma-engines",
+  "license": "Apache-2.0"
+}

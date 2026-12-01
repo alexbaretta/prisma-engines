@@ -1,10 +1,13 @@
-name: Build Lossless schema-engine (Linux)
+name: Build Lossless schema-engine
 
 # Builds the schema-engine binaries the Prisma Lossless fork ships as
-# per-platform npm packages. Only the Linux glibc targets the fork
-# supports are built, using upstream's own build images and build
-# command (see build-engines-linux-template.yml and
-# utils/constructDockerBuildCommand.sh), natively on an x86_64 runner.
+# per-platform npm packages (@prisma-lossless/schema-engine-*), using
+# upstream's own recipes:
+# - Linux glibc targets: upstream's build images and docker build
+#   command (see build-engines-linux-template.yml and
+#   utils/constructDockerBuildCommand.sh), natively on an x86_64 runner.
+# - darwin-arm64: upstream's cargo build on an Apple Silicon runner
+#   (see build-engines-apple-silicon-template.yml).
 #
 # Triggers:
 # - workflow_dispatch: manual, for any commit. GitHub only lists
@@ -36,7 +39,7 @@ env:
 jobs:
   build:
     name: '${{ matrix.target.name }}'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.target.runner }}
 
     strategy:
       fail-fast: false
@@ -45,12 +48,25 @@ jobs:
           # Linux glibc x64, OpenSSL 3. Upstream publishes this binary as
           # both rhel-openssl-3.0.x and debian-openssl-3.0.x.
           - name: 'rhel-openssl-3.0.x'
+            runner: 'ubuntu-24.04'
+            kind: 'docker'
             image: 'prismagraphql/build:rhel-libssl3.0.x'
             triple: ''
+            runnable: true
           # Linux glibc arm64, OpenSSL 3 (cross-compiled, as upstream does).
           - name: 'linux-arm64-openssl-3.0.x'
+            runner: 'ubuntu-24.04'
+            kind: 'docker'
             image: 'prismagraphql/build:cross-linux-arm-ssl-3.0.x'
             triple: 'aarch64-unknown-linux-gnu'
+            runnable: false
+          # macOS Apple Silicon.
+          - name: 'darwin-arm64'
+            runner: 'macos-15'
+            kind: 'native'
+            image: ''
+            triple: 'aarch64-apple-darwin'
+            runnable: true
 
     steps:
       - name: Resolve commit
@@ -83,7 +99,8 @@ jobs:
             exit 1
           fi
 
-      - name: Build schema-engine
+      - name: Build schema-engine (docker)
+        if: matrix.target.kind == 'docker'
         env:
           IMAGE: ${{ matrix.target.image }}
           TRIPLE: ${{ matrix.target.triple }}
@@ -104,9 +121,23 @@ jobs:
               && cargo build --release -p schema-engine-cli \
                  --manifest-path schema-engine/cli/Cargo.toml $target_flag"
 
+      - name: Build schema-engine (native)
+        if: matrix.target.kind == 'native'
+        env:
+          TRIPLE: ${{ matrix.target.triple }}
+          SQLITE_MAX_VARIABLE_NUMBER: 250000
+          SQLITE_MAX_EXPR_DEPTH: 10000
+        run: |
+          set -euo pipefail
+          # rustup installs the toolchain and targets pinned in
+          # rust-toolchain.toml on first use.
+          rustup show active-toolchain
+          cargo build --release -p schema-engine-cli --target "$TRIPLE"
+
       - name: Collect binary and build info
         env:
           COMMIT: ${{ steps.commit.outputs.sha }}
+          KIND: ${{ matrix.target.kind }}
           IMAGE: ${{ matrix.target.image }}
           TRIPLE: ${{ matrix.target.triple }}
           TARGET_NAME: ${{ matrix.target.name }}
@@ -116,20 +147,30 @@ jobs:
           mkdir -p out
           cp "$release_dir/schema-engine" out/schema-engine
           cd out
-          sha256sum schema-engine > schema-engine.sha256
-          max_glibc="$(readelf --dyn-syms -W schema-engine | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+          if command -v sha256sum >/dev/null; then
+            sha256sum schema-engine > schema-engine.sha256
+          else
+            shasum -a 256 schema-engine > schema-engine.sha256
+          fi
           {
             echo "target=$TARGET_NAME"
             echo "commit=$COMMIT"
-            echo "image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+            if [[ "$KIND" == "docker" ]]; then
+              echo "image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+              echo "max_glibc_symbol=$(readelf --dyn-syms -W schema-engine | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+              echo "needed=$(readelf -d schema-engine | grep NEEDED | grep -o '\[.*\]' | tr -d '[]' | tr '\n' ' ')"
+            else
+              echo "runner=$ImageOS $ImageVersion"
+              echo "rustc=$(rustc --version)"
+              echo "min_macos=$(otool -l schema-engine | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')"
+              echo "needed=$(otool -L schema-engine | tail -n +2 | awk '{print $1}' | tr '\n' ' ')"
+            fi
             echo "file=$(file -b schema-engine)"
-            echo "max_glibc_symbol=$max_glibc"
-            echo "needed=$(readelf -d schema-engine | grep NEEDED | grep -o '\[.*\]' | tr -d '[]' | tr '\n' ' ')"
             cat schema-engine.sha256
           } | tee build-info.txt
 
-      - name: Verify version (x64 only; arm64 cannot run on this runner)
-        if: matrix.target.triple == ''
+      - name: Verify version
+        if: matrix.target.runnable
         env:
           COMMIT: ${{ steps.commit.outputs.sha }}
         run: |
