@@ -1,4 +1,4 @@
-use super::{field_ref_type::WithFieldRefInputExt, objects::*, *};
+use super::{db_clock_type::with_db_clock_input, field_ref_type::WithFieldRefInputExt, objects::*, *};
 use constants::{aggregations, filters};
 use psl::datamodel_connector::ConnectorCapability;
 use query_structure::{CompositeFieldRef, DefaultKind, NativeTypeInstance, PrismaValue};
@@ -186,7 +186,7 @@ fn scalar_list_filter_type(ctx: &'_ QuerySchema, sf: ScalarFieldRef) -> InputObj
     object.set_fields(move || {
         let mapped_nonlist_type = map_scalar_input_type(ctx, sf.type_identifier(), false);
         let mapped_list_type = InputType::list(mapped_nonlist_type.clone());
-        let mut fields: Vec<_> = equality_filters(mapped_list_type.clone(), !sf.is_required()).collect();
+        let mut fields: Vec<_> = equality_filters(mapped_list_type.clone(), !sf.is_required(), false).collect();
 
         let mapped_nonlist_type_with_field_ref_input = mapped_nonlist_type.with_field_ref_input();
         fields.push(
@@ -238,21 +238,28 @@ fn full_scalar_filter_type(
     object.set_fields(move || {
         let mapped_scalar_type = map_scalar_input_type(ctx, typ, list);
         let mut fields: Vec<_> = match typ {
-            TypeIdentifier::String | TypeIdentifier::UUID => equality_filters(mapped_scalar_type.clone(), nullable)
-                .chain(inclusion_filters(ctx, mapped_scalar_type.clone(), nullable))
-                .chain(alphanumeric_filters(ctx, mapped_scalar_type.clone()))
-                .chain(string_filters(ctx, type_name.as_ref(), mapped_scalar_type.clone()))
-                .chain(query_mode_field(ctx, nested))
-                .collect(),
+            TypeIdentifier::String | TypeIdentifier::UUID => {
+                equality_filters(mapped_scalar_type.clone(), nullable, false)
+                    .chain(inclusion_filters(ctx, mapped_scalar_type.clone(), nullable))
+                    .chain(alphanumeric_filters(ctx, mapped_scalar_type.clone(), false))
+                    .chain(string_filters(ctx, type_name.as_ref(), mapped_scalar_type.clone()))
+                    .chain(query_mode_field(ctx, nested))
+                    .collect()
+            }
 
             TypeIdentifier::Int
             | TypeIdentifier::BigInt
             | TypeIdentifier::Float
             | TypeIdentifier::DateTime
-            | TypeIdentifier::Decimal => equality_filters(mapped_scalar_type.clone(), nullable)
-                .chain(inclusion_filters(ctx, mapped_scalar_type.clone(), nullable))
-                .chain(alphanumeric_filters(ctx, mapped_scalar_type.clone()))
-                .collect(),
+            | TypeIdentifier::Decimal => {
+                // Prisma Lossless fork (feature A): a single DateTime value may be the database clock.
+                let db_clock = typ == TypeIdentifier::DateTime && !list;
+
+                equality_filters(mapped_scalar_type.clone(), nullable, db_clock)
+                    .chain(inclusion_filters(ctx, mapped_scalar_type.clone(), nullable))
+                    .chain(alphanumeric_filters(ctx, mapped_scalar_type.clone(), db_clock))
+                    .collect()
+            }
 
             TypeIdentifier::Json => {
                 let mut filters: Vec<InputField<'_>> =
@@ -265,18 +272,22 @@ fn full_scalar_filter_type(
                     filters.extend(json_filters(ctx));
 
                     if ctx.has_capability(ConnectorCapability::JsonFilteringAlphanumeric) {
-                        filters.extend(alphanumeric_filters(ctx, mapped_scalar_type.clone()))
+                        // Prisma Lossless fork (feature A): a JSON path value may be compared with
+                        // the database clock.
+                        filters.extend(alphanumeric_filters(ctx, mapped_scalar_type.clone(), true))
                     }
                 }
 
                 filters
             }
 
-            TypeIdentifier::Boolean => equality_filters(mapped_scalar_type.clone(), nullable).collect(),
+            TypeIdentifier::Boolean => equality_filters(mapped_scalar_type.clone(), nullable, false).collect(),
 
-            TypeIdentifier::Bytes | TypeIdentifier::Enum(_) => equality_filters(mapped_scalar_type.clone(), nullable)
-                .chain(inclusion_filters(ctx, mapped_scalar_type.clone(), nullable))
-                .collect(),
+            TypeIdentifier::Bytes | TypeIdentifier::Enum(_) => {
+                equality_filters(mapped_scalar_type.clone(), nullable, false)
+                    .chain(inclusion_filters(ctx, mapped_scalar_type.clone(), nullable))
+                    .collect()
+            }
 
             TypeIdentifier::Extension(_) => unreachable!("No extension field should reach this path"),
 
@@ -353,8 +364,15 @@ fn is_set_input_field<'a>() -> InputField<'a> {
     simple_input_field(filters::IS_SET, InputType::boolean(), None).optional()
 }
 
-fn equality_filters(mapped_type: InputType<'_>, nullable: bool) -> impl Iterator<Item = InputField<'_>> {
-    let types = mapped_type.with_field_ref_input();
+fn equality_filters(
+    mapped_type: InputType<'_>,
+    nullable: bool,
+    db_clock: bool,
+) -> impl Iterator<Item = InputField<'_>> {
+    let mut types = mapped_type.with_field_ref_input();
+    if db_clock {
+        types = with_db_clock_input(types);
+    }
 
     std::iter::once(
         input_field(filters::EQUALS, types, None)
@@ -414,15 +432,23 @@ fn inclusion_filters<'a>(
     .into_iter()
 }
 
-fn alphanumeric_filters<'a>(ctx: &'a QuerySchema, mapped_type: InputType<'a>) -> impl Iterator<Item = InputField<'a>> {
+fn alphanumeric_filters<'a>(
+    ctx: &'a QuerySchema,
+    mapped_type: InputType<'a>,
+    db_clock: bool,
+) -> impl Iterator<Item = InputField<'a>> {
     // We disable referencing fields on alphanumeric json filters for MySQL & MariaDB because we can't make it work
     // for both database without splitting them into their own connectors.
-    let field_types =
+    let mut field_types =
         if !mapped_type.is_json() || ctx.has_capability(ConnectorCapability::JsonFilteringAlphanumericFieldRef) {
             mapped_type.with_field_ref_input()
         } else {
             vec![mapped_type]
         };
+
+    if db_clock {
+        field_types = with_db_clock_input(field_types);
+    }
 
     vec![
         input_field(filters::LOWER_THAN, field_types.clone(), None)
@@ -605,7 +631,13 @@ fn not_filter_field<'a>(
                 include_aggregates,
             ));
 
-            input_field(filters::NOT_LOWERCASE, vec![mapped_scalar_type, shorthand], None)
+            let mut types = vec![mapped_scalar_type, shorthand];
+            // Prisma Lossless fork (feature A): `not: <clock>` for a single DateTime value.
+            if typ == TypeIdentifier::DateTime && !is_list {
+                types = with_db_clock_input(types);
+            }
+
+            input_field(filters::NOT_LOWERCASE, types, None)
                 .optional()
                 .nullable_if(is_nullable)
                 .parameterizable()

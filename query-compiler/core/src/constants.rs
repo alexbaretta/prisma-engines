@@ -13,6 +13,8 @@ pub mod custom_types {
     pub const FIELD_REF: &str = "FieldRef";
     pub const RAW: &str = "Raw";
     pub const PARAM: &str = "Param";
+    /// Prisma Lossless fork (feature A): the database clock.
+    pub const DB_CLOCK: &str = "DbClock";
 
     pub fn make_object(typ: &str, value: PrismaValue) -> PrismaValue {
         PrismaValue::Object(vec![make_type_pair(typ), make_value_pair(value)])

@@ -1,0 +1,40 @@
+{
+  "modelName": "Token",
+  "action": "createOne",
+  "query": {
+    "arguments": {
+      "data": {
+        "expiresAt": {
+          "$type": "DbClock",
+          "value": {
+            "offsetSeconds": {
+              "$type": "Decimal",
+              "value": "900"
+            }
+          }
+        },
+        "seenAt": {
+          "$type": "DbClock",
+          "value": {}
+        },
+        "doc": {
+          "$type": "Json",
+          "value": "{}"
+        },
+        "uses": {
+          "create": [
+            {
+              "usedAt": {
+                "$type": "DbClock",
+                "value": {}
+              }
+            }
+          ]
+        }
+      }
+    },
+    "selection": {
+      "$scalars": true
+    }
+  }
+}

@@ -1,0 +1,19 @@
+---
+source: query-compiler/query-compiler/tests/queries.rs
+expression: pretty
+input_file: query-compiler/query-compiler/tests/data/db-clock-relation-filter.json
+snapshot_kind: text
+---
+dataMap {
+    id: BigInt (id)
+    issuedAt: DateTime (issuedAt)
+    expiresAt: DateTime (expiresAt)
+    seenAt: DateTime? (seenAt)
+    doc: Json (doc)
+}
+query «SELECT "t0"."id", "t0"."issuedAt", "t0"."expiresAt", "t0"."seenAt",
+       "t0"."doc" FROM "public"."Token" AS "t0" WHERE EXISTS(SELECT
+       "t1"."tokenId" FROM "public"."TokenUse" AS "t1" WHERE ("t1"."usedAt" >=
+       ((clock_timestamp() + make_interval(secs => $1)) AT TIME ZONE 'UTC') AND
+       ("t0"."id") = ("t1"."tokenId") AND "t1"."tokenId" IS NOT NULL))»
+params [const(String("-3600"))]

@@ -57,6 +57,11 @@ impl WriteOperation {
         Self::Scalar(ScalarWriteOperation::Set(pv))
     }
 
+    /// Prisma Lossless fork (feature A): write the database clock.
+    pub fn scalar_db_clock(clock: crate::DbClock) -> Self {
+        Self::Scalar(ScalarWriteOperation::DbClock(clock))
+    }
+
     pub fn scalar_unset(should_unset: bool) -> Self {
         Self::Scalar(ScalarWriteOperation::Unset(should_unset))
     }
@@ -150,6 +155,9 @@ pub enum ScalarWriteOperation {
 
     /// Divide field by value.
     Divide(PrismaValue),
+
+    /// Prisma Lossless fork (feature A): write the database clock, rendered as SQL.
+    DbClock(crate::DbClock),
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -487,5 +495,8 @@ pub fn apply_expression(val: PrismaValue, scalar_write: ScalarWriteOperation) ->
         ScalarWriteOperation::Multiply(rhs) => val * rhs,
         ScalarWriteOperation::Divide(rhs) => val / rhs,
         ScalarWriteOperation::Unset(_) => unimplemented!(),
+        // The query schema never accepts the clock for primary identifier fields, and only those
+        // are merged here: their new values must be known without asking the database.
+        ScalarWriteOperation::DbClock(_) => unreachable!("the database clock is not accepted for identifier fields"),
     }
 }

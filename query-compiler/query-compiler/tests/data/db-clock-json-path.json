@@ -1,0 +1,23 @@
+{
+  "modelName": "Token",
+  "action": "findMany",
+  "query": {
+    "arguments": {
+      "where": {
+        "doc": {
+          "path": [
+            "grant",
+            "until"
+          ],
+          "gt": {
+            "$type": "DbClock",
+            "value": {}
+          }
+        }
+      }
+    },
+    "selection": {
+      "$scalars": true
+    }
+  }
+}

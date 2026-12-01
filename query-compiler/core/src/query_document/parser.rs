@@ -372,6 +372,31 @@ impl QueryDocumentParser {
                     .map(ParsedInputValue::List)
                 ),
 
+                // Prisma Lossless fork (feature A): the database clock matches only the clock object,
+                // and no other value matches the clock object.
+                (ArgumentValue::DbClock(o), InputType::Object(obj))
+                    if matches!(obj.tag(), Some(ObjectTag::DbClock)) =>
+                {
+                    try_this!(
+                        self.parse_input_object(
+                            selection_path.clone(),
+                            argument_path.clone(),
+                            o.clone(),
+                            obj,
+                            query_schema,
+                        )
+                        .map(ParsedInputValue::Map)
+                    )
+                }
+                (_, input_type @ InputType::Object(obj)) if matches!(obj.tag(), Some(ObjectTag::DbClock)) => {
+                    try_this!(Err(invalid_argument_type_error(
+                        &selection_path,
+                        &argument_path,
+                        input_type,
+                        &value,
+                    )))
+                }
+
                 // Object handling
                 (ArgumentValue::Object(o) | ArgumentValue::FieldRef(o), InputType::Object(obj)) => try_this!(
                     self.parse_input_object(
@@ -1118,6 +1143,7 @@ pub(crate) mod conversions {
                 format!("({})", itertools::join(v.iter().map(argument_value_to_type_name), ", "))
             }
             ArgumentValue::FieldRef(_) => "FieldRef".to_string(),
+            ArgumentValue::DbClock(_) => "DbClock".to_string(),
             ArgumentValue::Raw(_) => "JSON".to_string(),
         }
     }

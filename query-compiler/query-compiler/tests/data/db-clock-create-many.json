@@ -1,0 +1,50 @@
+{
+  "modelName": "Token",
+  "action": "createMany",
+  "query": {
+    "arguments": {
+      "data": [
+        {
+          "expiresAt": {
+            "$type": "DbClock",
+            "value": {
+              "offsetSeconds": {
+                "$type": "Decimal",
+                "value": "60"
+              }
+            }
+          },
+          "doc": {
+            "$type": "Json",
+            "value": "{}"
+          }
+        },
+        {
+          "expiresAt": {
+            "$type": "DbClock",
+            "value": {
+              "offsetSeconds": {
+                "$type": "Param",
+                "value": {
+                  "name": "offset",
+                  "type": "Float"
+                }
+              }
+            }
+          },
+          "seenAt": {
+            "$type": "DbClock",
+            "value": {}
+          },
+          "doc": {
+            "$type": "Json",
+            "value": "{}"
+          }
+        }
+      ]
+    },
+    "selection": {
+      "count": true
+    }
+  }
+}

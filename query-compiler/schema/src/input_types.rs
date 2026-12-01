@@ -32,6 +32,9 @@ pub enum ObjectTag<'a> {
     FieldRefType(Box<InputType<'a>>),
     WhereInputType(ParentContainer),
     NestedToOneUpdateEnvelope,
+    /// Prisma Lossless fork (feature A): the database clock. Only a value the protocol adapter
+    /// read from a `DbClock` tag matches an object with this tag.
+    DbClock,
 }
 
 #[derive(Debug, Default, PartialEq, Clone)]

@@ -1,3 +1,4 @@
+use crate::db_clock::db_clock_for_field;
 use crate::limit::wrap_with_limit_subquery_if_needed;
 use crate::{Context, model_extensions::*, sql_trace::SqlTraceComment};
 use crate::{FilterBuilder, update};
@@ -25,12 +26,9 @@ pub fn create_record(
         .into_iter()
         .fold(Insert::single_into(model.as_table(ctx)), |insert, field| {
             let db_name = field.db_name();
-            let value = args.take_field_value(db_name).unwrap();
-            let value: PrismaValue = value
-                .try_into()
-                .expect("Create calls can only use PrismaValue write expressions (right now).");
+            let write_op = args.take_field_value(db_name).unwrap();
 
-            insert.value(db_name.to_owned(), field.value(value, ctx))
+            insert.value(db_name.to_owned(), insert_value(&field, write_op, ctx))
         });
 
     Insert::from(insert)
@@ -65,13 +63,7 @@ pub fn create_records_nonempty(
                 let value = arg.take_field_value(field.db_name());
 
                 match value {
-                    Some(write_op) => {
-                        let value: PrismaValue = write_op
-                            .try_into()
-                            .expect("Create calls can only use PrismaValue write expressions (right now).");
-
-                        row.push(field.value(value, ctx).into());
-                    }
+                    Some(write_op) => row.push(insert_value(field, write_op, ctx)),
                     // We can't use `DEFAULT` for SQLite so we provided an explicit `NULL` instead.
                     None if !field.is_required() && field.default_value().is_none() => {
                         row.push(Value::null_int32().raw().into())
@@ -99,6 +91,20 @@ pub fn create_records_nonempty(
     }
 
     insert
+}
+
+/// The SQL value inserted for `field`: a plain value, or (Prisma Lossless fork, feature A) the
+/// database clock.
+fn insert_value(field: &ScalarFieldRef, write_op: WriteOperation, ctx: &Context<'_>) -> Expression<'static> {
+    if let WriteOperation::Scalar(ScalarWriteOperation::DbClock(clock)) = write_op {
+        return db_clock_for_field(field, clock);
+    }
+
+    let value: PrismaValue = write_op
+        .try_into()
+        .expect("Create calls can only use PrismaValue write expressions (right now).");
+
+    field.value(value, ctx).into()
 }
 
 /// `INSERT` with `ON CONFLICT DO UPDATE` statement.
@@ -195,6 +201,7 @@ pub fn build_update_and_set_query(
                 }
 
                 ScalarWriteOperation::Unset(_) => unreachable!("Unset is not supported on SQL connectors"),
+                ScalarWriteOperation::DbClock(clock) => db_clock_for_field(&field, clock),
             };
 
             acc.set(name, value)

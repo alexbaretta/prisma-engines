@@ -70,6 +70,15 @@ pub(super) fn render_input_types<'a>(
 
 pub(super) fn render_input_type<'a>(input_type: &InputType<'a>, ctx: &mut RenderContext<'a>) -> DmmfTypeReference {
     match input_type {
+        // Prisma Lossless fork (feature A): the clock object is an engine-side parsing shape; the
+        // DMMF shows it as the scalar `DbClock`, which the generators map to the runtime class.
+        InputType::Object(obj) if matches!(obj.tag(), Some(ObjectTag::DbClock)) => DmmfTypeReference {
+            typ: schema::constants::db_clock::TYPE_NAME.to_owned(),
+            namespace: None,
+            location: TypeLocation::Scalar,
+            is_list: false,
+        },
+
         InputType::Object(obj) => {
             ctx.mark_to_be_rendered(obj);
 

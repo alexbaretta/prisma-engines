@@ -1,10 +1,12 @@
-use crate::field::*;
+use crate::{DbClock, field::*};
 use prisma_value::{Placeholder, PrismaListValue, PrismaValue};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ConditionValue {
     Value(PrismaValue),
     FieldRef(ScalarFieldRef),
+    /// Prisma Lossless fork (feature A): the database clock, rendered as SQL.
+    DbClock(DbClock),
 }
 
 impl ConditionValue {
@@ -36,6 +38,12 @@ impl ConditionValue {
 impl From<PrismaValue> for ConditionValue {
     fn from(pv: PrismaValue) -> Self {
         Self::value(pv)
+    }
+}
+
+impl From<DbClock> for ConditionValue {
+    fn from(clock: DbClock) -> Self {
+        Self::DbClock(clock)
     }
 }
 

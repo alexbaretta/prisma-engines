@@ -243,6 +243,23 @@ impl<'a> JsonProtocolAdapter<'a> {
 
                     Ok(ArgumentValue::FieldRef(values))
                 }
+                // Prisma Lossless fork (feature A): `{ "$type": "DbClock", "value": {} }` (bare) or
+                // `{ "value": { "offsetSeconds": <Decimal or Param> } }` (offset).
+                Some(custom_types::DB_CLOCK) => {
+                    let value = obj
+                        .remove(custom_types::VALUE)
+                        .and_then(|v| match v {
+                            JsonValue::Object(obj) => Some(obj),
+                            _ => None,
+                        })
+                        .ok_or_else(build_err)?;
+                    let values = value
+                        .into_iter()
+                        .map(|(k, v)| Ok((k, Self::convert_argument(v)?)))
+                        .collect::<crate::Result<IndexMap<_, _>>>()?;
+
+                    Ok(ArgumentValue::DbClock(values))
+                }
                 Some(custom_types::PARAM) => {
                     let value = obj.remove(custom_types::VALUE).ok_or_else(build_err)?;
                     let placeholder =

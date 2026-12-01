@@ -1,0 +1,28 @@
+{
+  "modelName": "Token",
+  "action": "findMany",
+  "query": {
+    "arguments": {
+      "where": {
+        "uses": {
+          "some": {
+            "usedAt": {
+              "gte": {
+                "$type": "DbClock",
+                "value": {
+                  "offsetSeconds": {
+                    "$type": "Decimal",
+                    "value": "-3600"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "selection": {
+      "$scalars": true
+    }
+  }
+}

@@ -1279,6 +1279,28 @@ pub trait Visitor<'a> {
             FunctionType::Stringify(stringify) => {
                 self.visit_stringify(stringify)?;
             }
+            // Prisma Lossless fork (feature A): PostgreSQL syntax; other connectors reject the
+            // clock in the query compiler before building SQL.
+            FunctionType::DbClock(clock) => {
+                if clock.at_utc {
+                    self.write("(")?;
+                }
+                match clock.offset_seconds {
+                    Some(offset) => {
+                        self.write("(clock_timestamp() + make_interval(secs => ")?;
+                        self.visit_expression(*offset)?;
+                        self.write("))")?;
+                    }
+                    None => self.write("clock_timestamp()")?,
+                }
+                if clock.at_utc {
+                    self.write(" AT TIME ZONE 'UTC')")?;
+                }
+            }
+            FunctionType::TimestamptzCast(cast) => {
+                self.surround_with("(", ")", |s| s.visit_expression(*cast.expr))?;
+                self.write("::timestamptz")?;
+            }
         };
 
         if let Some(alias) = fun.alias {

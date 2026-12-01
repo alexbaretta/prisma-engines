@@ -1,0 +1,56 @@
+{
+  "modelName": "Token",
+  "action": "findMany",
+  "query": {
+    "arguments": {
+      "where": {
+        "expiresAt": {
+          "gt": {
+            "$type": "DbClock",
+            "value": {}
+          }
+        },
+        "seenAt": {
+          "lte": {
+            "$type": "DbClock",
+            "value": {
+              "offsetSeconds": {
+                "$type": "Decimal",
+                "value": "-60"
+              }
+            }
+          }
+        },
+        "OR": [
+          {
+            "issuedAt": {
+              "equals": {
+                "$type": "DbClock",
+                "value": {}
+              }
+            }
+          },
+          {
+            "issuedAt": {
+              "not": {
+                "$type": "DbClock",
+                "value": {
+                  "offsetSeconds": {
+                    "$type": "Param",
+                    "value": {
+                      "name": "offset",
+                      "type": "Float"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "selection": {
+      "$scalars": true
+    }
+  }
+}

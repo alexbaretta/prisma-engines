@@ -1,5 +1,8 @@
 use super::*;
-use crate::query_document::{ParsedInputMap, ParsedInputValue};
+use crate::{
+    query_document::{ParsedInputMap, ParsedInputValue},
+    query_graph_builder::extractors::{is_db_clock, parse_db_clock},
+};
 use query_structure::{
     CompositeFieldRef, DatasourceFieldName, Field, Model, PrismaValue, RelationFieldRef, ScalarFieldRef,
     TypeIdentifier, WriteArgs, WriteOperation,
@@ -73,6 +76,8 @@ fn parse_scalar(sf: &ScalarFieldRef, v: ParsedInputValue<'_>) -> Result<WriteOpe
             Ok(WriteOperation::scalar_set(val))
         }
         ParsedInputValue::Single(v) => Ok(WriteOperation::scalar_set(v)),
+        // Prisma Lossless fork (feature A): the database clock as the field's value.
+        v if is_db_clock(&v) => Ok(WriteOperation::scalar_db_clock(parse_db_clock(sf, v.try_into()?)?)),
         ParsedInputValue::Map(map) => {
             let (operation, value) = map.into_iter().next().unwrap();
             let value: PrismaValue = value.try_into()?;

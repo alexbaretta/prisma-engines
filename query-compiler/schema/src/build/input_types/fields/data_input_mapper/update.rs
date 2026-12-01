@@ -59,7 +59,11 @@ impl DataInputFieldMapper for UpdateDataInputFieldMapper {
             }
 
             _ => {
-                let types = vec![map_scalar_input_type_for_field(ctx, &sf), base_update_type];
+                let mut types = vec![map_scalar_input_type_for_field(ctx, &sf), base_update_type];
+                // Prisma Lossless fork (feature A): the database clock as a DateTime value.
+                if accepts_db_clock_write(&sf) {
+                    types = with_db_clock_input(types);
+                }
 
                 let input_field = input_field(sf.name().to_owned(), types, None);
                 input_field.optional().nullable_if(!sf.is_required()).parameterizable()

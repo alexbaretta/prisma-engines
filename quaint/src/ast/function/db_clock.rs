@@ -1,0 +1,68 @@
+//! Prisma Lossless fork (feature A): the database server's clock, and the cast that compares JSON
+//! text with it. PostgreSQL only: the query compiler rejects the clock on other connectors before
+//! any SQL is built.
+
+use super::{Function, FunctionType};
+use crate::ast::Expression;
+
+/// The server clock when the statement runs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DbClock<'a> {
+    /// Signed offset in seconds, normally a bound parameter.
+    pub(crate) offset_seconds: Option<Box<Expression<'a>>>,
+    /// Convert to UTC wall-clock time, for `timestamp` (without time zone) columns.
+    pub(crate) at_utc: bool,
+}
+
+/// `clock_timestamp()`, shifted by `offset_seconds` when given
+/// (`clock_timestamp() + make_interval(secs => $n)`), and converted with `AT TIME ZONE 'UTC'`
+/// when `at_utc` is set (after the shift).
+///
+/// ```rust
+/// # use quaint::{ast::*, visitor::{Visitor, Postgres}};
+/// # fn main() -> Result<(), quaint::error::Error> {
+/// let (sql, _) = Postgres::build(Select::default().value(db_clock(None, false)))?;
+/// assert_eq!("SELECT clock_timestamp()", sql);
+///
+/// let (sql, params) = Postgres::build(Select::default().value(db_clock(Some(Value::double(60.0).into()), true)))?;
+/// assert_eq!("SELECT ((clock_timestamp() + make_interval(secs => $1)) AT TIME ZONE 'UTC')", sql);
+/// assert_eq!(vec![Value::double(60.0)], params);
+/// # Ok(())
+/// # }
+/// ```
+pub fn db_clock<'a>(offset_seconds: Option<Expression<'a>>, at_utc: bool) -> Expression<'a> {
+    Function {
+        typ_: FunctionType::DbClock(DbClock {
+            offset_seconds: offset_seconds.map(Box::new),
+            at_utc,
+        }),
+        alias: None,
+    }
+    .into()
+}
+
+/// A text value cast to `timestamptz`, to compare a JSON string with the clock.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimestamptzCast<'a> {
+    pub(crate) expr: Box<Expression<'a>>,
+}
+
+/// `(<expr>)::timestamptz`.
+///
+/// ```rust
+/// # use quaint::{ast::*, visitor::{Visitor, Postgres}};
+/// # fn main() -> Result<(), quaint::error::Error> {
+/// let (sql, _) = Postgres::build(Select::default().value(cast_to_timestamptz(Column::from("t"))))?;
+/// assert_eq!("SELECT (\"t\")::timestamptz", sql);
+/// # Ok(())
+/// # }
+/// ```
+pub fn cast_to_timestamptz<'a>(expr: impl Into<Expression<'a>>) -> Expression<'a> {
+    Function {
+        typ_: FunctionType::TimestamptzCast(TimestamptzCast {
+            expr: Box::new(expr.into()),
+        }),
+        alias: None,
+    }
+    .into()
+}

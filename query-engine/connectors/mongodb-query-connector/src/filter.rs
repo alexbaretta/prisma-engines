@@ -256,6 +256,10 @@ impl MongoFilterVisitor {
                 ScalarCondition::Equals(value) => {
                     let bson = match value {
                         ConditionValue::Value(value) => (field, value).into_bson()?,
+                        // Prisma Lossless fork (feature A): the query compiler accepts the clock only on PostgreSQL.
+                        ConditionValue::DbClock(_) => {
+                            return Err(MongoError::Unsupported("the database clock".to_owned()));
+                        }
                         ConditionValue::FieldRef(field_ref) => self.prefixed_field_ref(&field_ref)?,
                     };
 
@@ -264,6 +268,10 @@ impl MongoFilterVisitor {
                 ScalarCondition::NotEquals(value) => {
                     let bson = match value {
                         ConditionValue::Value(value) => (field, value).into_bson()?,
+                        // Prisma Lossless fork (feature A): the query compiler accepts the clock only on PostgreSQL.
+                        ConditionValue::DbClock(_) => {
+                            return Err(MongoError::Unsupported("the database clock".to_owned()));
+                        }
                         ConditionValue::FieldRef(field_ref) => self.prefixed_field_ref(&field_ref)?,
                     };
 
@@ -322,6 +330,8 @@ impl MongoFilterVisitor {
             ScalarCondition::LessThan(val) => {
                 let bson = match val {
                     ConditionValue::Value(value) => (field, value).into_bson()?,
+                    // Prisma Lossless fork (feature A): the query compiler accepts the clock only on PostgreSQL.
+                    ConditionValue::DbClock(_) => return Err(MongoError::Unsupported("the database clock".to_owned())),
                     ConditionValue::FieldRef(field_ref) => self.prefixed_field_ref(&field_ref)?,
                 };
 
@@ -330,6 +340,8 @@ impl MongoFilterVisitor {
             ScalarCondition::LessThanOrEquals(val) => {
                 let bson = match val {
                     ConditionValue::Value(value) => (field, value).into_bson()?,
+                    // Prisma Lossless fork (feature A): the query compiler accepts the clock only on PostgreSQL.
+                    ConditionValue::DbClock(_) => return Err(MongoError::Unsupported("the database clock".to_owned())),
                     ConditionValue::FieldRef(field_ref) => self.prefixed_field_ref(&field_ref)?,
                 };
 
@@ -338,6 +350,8 @@ impl MongoFilterVisitor {
             ScalarCondition::GreaterThan(val) => {
                 let bson = match val {
                     ConditionValue::Value(value) => (field, value).into_bson()?,
+                    // Prisma Lossless fork (feature A): the query compiler accepts the clock only on PostgreSQL.
+                    ConditionValue::DbClock(_) => return Err(MongoError::Unsupported("the database clock".to_owned())),
                     ConditionValue::FieldRef(field_ref) => self.prefixed_field_ref(&field_ref)?,
                 };
 
@@ -346,6 +360,8 @@ impl MongoFilterVisitor {
             ScalarCondition::GreaterThanOrEquals(val) => {
                 let bson = match val {
                     ConditionValue::Value(value) => (field, value).into_bson()?,
+                    // Prisma Lossless fork (feature A): the query compiler accepts the clock only on PostgreSQL.
+                    ConditionValue::DbClock(_) => return Err(MongoError::Unsupported("the database clock".to_owned())),
                     ConditionValue::FieldRef(field_ref) => self.prefixed_field_ref(&field_ref)?,
                 };
 
@@ -450,6 +466,8 @@ impl MongoFilterVisitor {
             ScalarListCondition::Contains(val) => {
                 let bson = match val {
                     ConditionValue::Value(value) => (field, value).into_bson()?,
+                    // Prisma Lossless fork (feature A): the query compiler accepts the clock only on PostgreSQL.
+                    ConditionValue::DbClock(_) => return Err(MongoError::Unsupported("the database clock".to_owned())),
                     ConditionValue::FieldRef(field_ref) => self.prefixed_field_ref(&field_ref)?,
                 };
 
@@ -767,6 +785,8 @@ impl MongoFilterVisitor {
                     Ok(Bson::Document(doc! {"$literal": bson_value}))
                 }
             }
+            // Prisma Lossless fork (feature A): the query compiler accepts the clock only on PostgreSQL.
+            ConditionValue::DbClock(_) => Err(MongoError::Unsupported("the database clock".to_owned())),
             ConditionValue::FieldRef(field_ref) => self.prefixed_field_ref(&field_ref),
         }
     }
@@ -794,6 +814,8 @@ impl MongoFilterVisitor {
                     .expect("Only reachable with String types."),
                 suffix
             )),
+            // Prisma Lossless fork (feature A): the query compiler accepts the clock only on PostgreSQL.
+            ConditionValue::DbClock(_) => return Err(MongoError::Unsupported("the database clock".to_owned())),
             ConditionValue::FieldRef(field_ref) => Bson::from(
                 doc! { "$concat": [doc! { "$literal": prefix }, (self.ref_prefix(), &field_ref).into_bson()?, doc! { "$literal": suffix }] },
             ),

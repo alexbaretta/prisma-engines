@@ -1,0 +1,59 @@
+---
+source: query-compiler/query-compiler/tests/queries.rs
+expression: pretty
+input_file: query-compiler/query-compiler/tests/data/db-clock-upsert.json
+snapshot_kind: text
+---
+transaction
+   dataMap {
+       id: BigInt (id)
+       issuedAt: DateTime (issuedAt)
+       expiresAt: DateTime (expiresAt)
+       seenAt: DateTime? (seenAt)
+       doc: Json (doc)
+   }
+   let 0 = query «SELECT "public"."Token"."id" FROM "public"."Token" WHERE
+                  ("public"."Token"."id" = $1 AND 1=1) OFFSET $2»
+           params [const(BigInt(1)), const(BigInt(0))]
+   in let 5 = if (rowCountNeq 0 (get 0))
+          then let 0 = unique (get 0);
+                   0$id = mapField id (get 0)
+               in let 2 = unique (query «UPDATE "public"."Token" SET "seenAt" =
+                                         (clock_timestamp() AT TIME ZONE 'UTC')
+                                         WHERE ("public"."Token"."id" IN [$1,*]
+                                         AND ("public"."Token"."id" = $2 AND
+                                         1=1)) RETURNING "public"."Token"."id",
+                                         "public"."Token"."issuedAt",
+                                         "public"."Token"."expiresAt",
+                                         "public"."Token"."seenAt",
+                                         "public"."Token"."doc"»
+                                  params [var(0$id as BigInt),
+                                          const(BigInt(1))])
+                  in let 4 = let 2 = unique (validate (get 2)
+                                 [ rowCountNeq 0
+                                 ] orRaise "MISSING_RECORD");
+                                 2$id = mapField id (get 2)
+                         in unique (query «SELECT "t0"."id", "t0"."issuedAt",
+                                           "t0"."expiresAt", "t0"."seenAt",
+                                           "t0"."doc" FROM "public"."Token" AS
+                                           "t0" WHERE "t0"."id" = $1 LIMIT $2»
+                                    params [var(2$id as BigInt),
+                                            const(BigInt(1))])
+                     in getFirstNonEmpty4
+          else let 1 = unique (query «INSERT INTO "public"."Token"
+                                      ("expiresAt","doc") VALUES
+                                      ((clock_timestamp() + make_interval(secs
+                                      => $1)),$2) RETURNING
+                                      "public"."Token"."id"»
+                               params [const(String("60")), const(Json("{}"))])
+               in let 3 = let 1 = unique (validate (get 1)
+                              [ rowCountNeq 0
+                              ] orRaise "MISSING_RECORD");
+                              1$id = mapField id (get 1)
+                      in unique (query «SELECT "t1"."id", "t1"."issuedAt",
+                                        "t1"."expiresAt", "t1"."seenAt",
+                                        "t1"."doc" FROM "public"."Token" AS "t1"
+                                        WHERE "t1"."id" = $1 LIMIT $2»
+                                 params [var(1$id as BigInt), const(BigInt(1))])
+                  in getFirstNonEmpty3
+      in getFirstNonEmpty5

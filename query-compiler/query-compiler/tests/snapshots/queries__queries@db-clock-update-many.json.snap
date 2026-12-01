@@ -1,0 +1,11 @@
+---
+source: query-compiler/query-compiler/tests/queries.rs
+expression: pretty
+input_file: query-compiler/query-compiler/tests/data/db-clock-update-many.json
+snapshot_kind: text
+---
+dataMap affectedRows
+execute «UPDATE "public"."Token" SET "expiresAt" = clock_timestamp(), "seenAt" =
+         ((clock_timestamp() + make_interval(secs => $1)) AT TIME ZONE 'UTC')
+         WHERE "public"."Token"."expiresAt" <= clock_timestamp()»
+params [const(String("1.5"))]

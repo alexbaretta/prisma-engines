@@ -1,0 +1,38 @@
+{
+  "modelName": "Token",
+  "action": "upsertOne",
+  "query": {
+    "arguments": {
+      "where": {
+        "id": {
+          "$type": "BigInt",
+          "value": "1"
+        }
+      },
+      "create": {
+        "expiresAt": {
+          "$type": "DbClock",
+          "value": {
+            "offsetSeconds": {
+              "$type": "Decimal",
+              "value": "60"
+            }
+          }
+        },
+        "doc": {
+          "$type": "Json",
+          "value": "{}"
+        }
+      },
+      "update": {
+        "seenAt": {
+          "$type": "DbClock",
+          "value": {}
+        }
+      }
+    },
+    "selection": {
+      "$scalars": true
+    }
+  }
+}

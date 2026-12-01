@@ -231,7 +231,8 @@ impl<'a, 'b> FieldTypeInferrer<'a, 'b> {
                     None => InferredType::Unknown,
                 }
             }
-            ArgumentValue::FieldRef(_) | ArgumentValue::Raw(_) => unreachable!(),
+            // Only the JSON protocol creates these; the kit's queries are translated from GraphQL.
+            ArgumentValue::FieldRef(_) | ArgumentValue::Raw(_) | ArgumentValue::DbClock(_) => unreachable!(),
         }
     }
 

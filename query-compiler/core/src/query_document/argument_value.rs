@@ -16,6 +16,9 @@ pub enum ArgumentValue {
     List(Vec<ArgumentValue>),
     Raw(serde_json::Value),
     FieldRef(ArgumentValueObject),
+    /// Prisma Lossless fork (feature A): the database clock. Only the protocol adapter creates it,
+    /// from a `DbClock` tag, so user data can never be read as the clock.
+    DbClock(ArgumentValueObject),
 }
 
 impl ArgumentValue {
@@ -88,6 +91,7 @@ impl ArgumentValue {
                 PrismaValue::Enum(_) | PrismaValue::Json(_) | PrismaValue::Placeholder(_)
             ),
             ArgumentValue::FieldRef(_) => false,
+            ArgumentValue::DbClock(_) => false,
         }
     }
 }

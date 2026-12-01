@@ -1,0 +1,20 @@
+---
+source: query-compiler/query-compiler/tests/queries.rs
+expression: pretty
+input_file: query-compiler/query-compiler/tests/data/db-clock-filter.json
+snapshot_kind: text
+---
+dataMap {
+    id: BigInt (id)
+    issuedAt: DateTime (issuedAt)
+    expiresAt: DateTime (expiresAt)
+    seenAt: DateTime? (seenAt)
+    doc: Json (doc)
+}
+query «SELECT "t0"."id", "t0"."issuedAt", "t0"."expiresAt", "t0"."seenAt",
+       "t0"."doc" FROM "public"."Token" AS "t0" WHERE ("t0"."expiresAt" >
+       clock_timestamp() AND "t0"."seenAt" <= ((clock_timestamp() +
+       make_interval(secs => $1)) AT TIME ZONE 'UTC') AND ("t0"."issuedAt" =
+       clock_timestamp() OR "t0"."issuedAt" <> (clock_timestamp() +
+       make_interval(secs => $2))))»
+params [const(String("-60")), var(offset as Float)]

@@ -47,6 +47,10 @@ impl IntoUpdateOperation for ScalarWriteOperation {
             ScalarWriteOperation::Unset(true) => Some(UpdateOperation::unset(field_path)),
             ScalarWriteOperation::Unset(false) => None,
             ScalarWriteOperation::Field(_) => unimplemented!(),
+            // Prisma Lossless fork (feature A): the query compiler accepts the clock only on PostgreSQL.
+            ScalarWriteOperation::DbClock(_) => {
+                return Err(MongoError::Unsupported("the database clock".to_owned()));
+            }
         };
 
         if let Some(doc) = doc { Ok(vec![doc]) } else { Ok(vec![]) }

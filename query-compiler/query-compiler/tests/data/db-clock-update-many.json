@@ -1,0 +1,34 @@
+{
+  "modelName": "Token",
+  "action": "updateMany",
+  "query": {
+    "arguments": {
+      "where": {
+        "expiresAt": {
+          "lte": {
+            "$type": "DbClock",
+            "value": {}
+          }
+        }
+      },
+      "data": {
+        "expiresAt": {
+          "$type": "DbClock",
+          "value": {}
+        },
+        "seenAt": {
+          "$type": "DbClock",
+          "value": {
+            "offsetSeconds": {
+              "$type": "Decimal",
+              "value": "1.5"
+            }
+          }
+        }
+      }
+    },
+    "selection": {
+      "count": true
+    }
+  }
+}

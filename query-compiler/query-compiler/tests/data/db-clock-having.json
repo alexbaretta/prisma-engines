@@ -1,0 +1,24 @@
+{
+  "modelName": "Token",
+  "action": "groupBy",
+  "query": {
+    "arguments": {
+      "by": [
+        "doc"
+      ],
+      "having": {
+        "expiresAt": {
+          "_max": {
+            "gt": {
+              "$type": "DbClock",
+              "value": {}
+            }
+          }
+        }
+      }
+    },
+    "selection": {
+      "doc": true
+    }
+  }
+}

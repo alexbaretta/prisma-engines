@@ -1,4 +1,7 @@
-use crate::{ParsedInputMap, ParsedInputValue, QueryGraphBuilderError, QueryGraphBuilderResult};
+use crate::{
+    ParsedInputMap, ParsedInputValue, QueryGraphBuilderError, QueryGraphBuilderResult,
+    query_graph_builder::extractors::{is_db_clock, parse_db_clock},
+};
 use query_structure::{prelude::ParentContainer, *};
 use schema::constants::{aggregations, filters, json_null};
 use std::convert::TryInto;
@@ -47,6 +50,17 @@ impl<'a> ScalarFilterParser<'a> {
             _ => None,
         };
 
+        // Prisma Lossless fork (feature A): a JSON value is compared with the database clock only
+        // at a path, where it is read as text and cast to `timestamptz`.
+        if self.field().type_identifier() == TypeIdentifier::Json
+            && json_path.is_none()
+            && filter_map.values().any(is_db_clock)
+        {
+            return Err(QueryGraphBuilderError::InputError(
+                "Comparing a Json field with the database clock requires a `path`.".to_owned(),
+            ));
+        }
+
         let filters: Vec<Filter> = filter_map
             .into_iter()
             .map(|(name, value)| match self.field().type_identifier() {
@@ -75,6 +89,8 @@ impl<'a> ScalarFilterParser<'a> {
                 match input {
                     // Support for syntax `{ scalarField: { not: null } }` and `{ scalarField: { not: <value> } }`
                     ParsedInputValue::Single(value) => Ok(vec![field.not_equals(value)]),
+                    // Prisma Lossless fork (feature A): `{ dateTimeField: { not: <clock> } }`.
+                    input if is_db_clock(&input) => Ok(vec![field.not_equals(self.as_condition_value(input, false)?)]),
                     _ => {
                         let inner_object: ParsedInputMap<'_> = input.try_into()?;
 
@@ -101,6 +117,7 @@ impl<'a> ScalarFilterParser<'a> {
                     },
                     ConditionValue::FieldRef(field_ref) if self.reverse() => field.not_in(field_ref),
                     ConditionValue::FieldRef(field_ref) => field.is_in(field_ref),
+                    ConditionValue::DbClock(_) => unreachable!("the query schema does not accept the clock in `in`"),
                 };
 
                 Ok(vec![filter])
@@ -125,6 +142,7 @@ impl<'a> ScalarFilterParser<'a> {
                     },
                     ConditionValue::FieldRef(field_ref) if self.reverse() => field.is_in(field_ref),
                     ConditionValue::FieldRef(field_ref) => field.not_in(field_ref),
+                    ConditionValue::DbClock(_) => unreachable!("the query schema does not accept the clock in `notIn`"),
                 };
 
                 Ok(vec![filter])
@@ -426,6 +444,10 @@ impl<'a> ScalarFilterParser<'a> {
         let field = self.field();
 
         match input {
+            // Prisma Lossless fork (feature A): the database clock.
+            ParsedInputValue::Map(map) if matches!(map.tag, Some(schema::ObjectTag::DbClock)) => {
+                Ok(ConditionValue::DbClock(parse_db_clock(field, map)?))
+            }
             ParsedInputValue::Map(mut map) => {
                 let field_ref_name = map.swap_remove(filters::UNDERSCORE_REF).unwrap();
                 let field_ref_name = PrismaValue::try_from(field_ref_name)?.into_string().unwrap();
@@ -592,6 +614,7 @@ where
             val => filter_fn(val.into(), json_path),
         },
         ConditionValue::FieldRef(field_ref) => filter_fn(field_ref.into(), json_path),
+        ConditionValue::DbClock(clock) => filter_fn(clock.into(), json_path),
     }
 }
 

@@ -1,4 +1,5 @@
 use super::alias::*;
+use crate::db_clock::{db_clock_for_field, db_clock_instant};
 use crate::join_utils::{AliasedJoin, compute_one2m_join};
 use crate::value::Placeholder;
 use crate::{Context, model_extensions::*};
@@ -583,6 +584,9 @@ impl FilterVisitorExt for FilterVisitor {
             ScalarListCondition::Contains(ConditionValue::Value(val)) => {
                 comparable.compare_raw("@>", convert_list_pv(field, vec![val], ctx))
             }
+            ScalarListCondition::Contains(ConditionValue::DbClock(_)) => {
+                unreachable!("the query schema does not offer the clock for list fields")
+            }
             ScalarListCondition::Contains(ConditionValue::FieldRef(field_ref)) => {
                 let field_ref_expr: Expression = field_ref.aliased_col(alias, ctx).into();
 
@@ -749,6 +753,21 @@ fn convert_json_filter(
         ScalarCondition::EndsWith(value) => {
             (expr_json, expr_string).json_ends_with(field, value, target_type.unwrap(), query_mode, reverse, alias, ctx)
         }
+        // Prisma Lossless fork (feature A): the JSON value at `path`, read as text and cast to
+        // `timestamptz`, compared with the clock. No JSON type guard: a value that is not a timestamp
+        // string makes the statement fail with PostgreSQL's cast error, as specified.
+        ScalarCondition::GreaterThan(ConditionValue::DbClock(clock)) => cast_to_timestamptz(expr_string)
+            .greater_than(db_clock_instant(clock))
+            .into(),
+        ScalarCondition::GreaterThanOrEquals(ConditionValue::DbClock(clock)) => cast_to_timestamptz(expr_string)
+            .greater_than_or_equals(db_clock_instant(clock))
+            .into(),
+        ScalarCondition::LessThan(ConditionValue::DbClock(clock)) => cast_to_timestamptz(expr_string)
+            .less_than(db_clock_instant(clock))
+            .into(),
+        ScalarCondition::LessThanOrEquals(ConditionValue::DbClock(clock)) => cast_to_timestamptz(expr_string)
+            .less_than_or_equals(db_clock_instant(clock))
+            .into(),
         ScalarCondition::GreaterThan(value) => {
             let gt = expr_json
                 .clone()
@@ -834,6 +853,7 @@ fn with_json_type_filter(
         ConditionValue::FieldRef(field_ref) => comparable
             .and(expr_json.json_type_equals(field_ref.aliased_col(alias, ctx)))
             .into(),
+        ConditionValue::DbClock(_) => unreachable!("clock comparisons on JSON are built without a type guard"),
     }
 }
 
@@ -850,6 +870,7 @@ pub(crate) fn default_scalar_filter(
         ScalarCondition::Equals(value) => comparable.equals(convert_first_value(fields, value, alias, ctx)),
         ScalarCondition::NotEquals(value) => comparable.not_equals(convert_first_value(fields, value, alias, ctx)),
         ScalarCondition::Contains(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.like(like_contains_pattern(value)),
             ConditionValue::FieldRef(field_ref) => comparable.like(quaint::ast::concat::<'_, Expression<'_>>(vec![
                 Value::text("%").raw().into(),
@@ -858,6 +879,7 @@ pub(crate) fn default_scalar_filter(
             ])),
         },
         ScalarCondition::NotContains(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.not_like(like_contains_pattern(value)),
             ConditionValue::FieldRef(field_ref) => {
                 comparable.not_like(quaint::ast::concat::<'_, Expression<'_>>(vec![
@@ -868,6 +890,7 @@ pub(crate) fn default_scalar_filter(
             }
         },
         ScalarCondition::StartsWith(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.like(like_starts_with_pattern(value)),
             ConditionValue::FieldRef(field_ref) => comparable.like(quaint::ast::concat::<'_, Expression<'_>>(vec![
                 field_ref.aliased_col(alias, ctx).into(),
@@ -875,6 +898,7 @@ pub(crate) fn default_scalar_filter(
             ])),
         },
         ScalarCondition::NotStartsWith(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.not_like(like_starts_with_pattern(value)),
             ConditionValue::FieldRef(field_ref) => {
                 comparable.not_like(quaint::ast::concat::<'_, Expression<'_>>(vec![
@@ -884,6 +908,7 @@ pub(crate) fn default_scalar_filter(
             }
         },
         ScalarCondition::EndsWith(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.like(like_ends_with_pattern(value)),
             ConditionValue::FieldRef(field_ref) => comparable.like(quaint::ast::concat::<'_, Expression<'_>>(vec![
                 Value::text("%").raw().into(),
@@ -891,6 +916,7 @@ pub(crate) fn default_scalar_filter(
             ])),
         },
         ScalarCondition::NotEndsWith(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.not_like(like_ends_with_pattern(value)),
             ConditionValue::FieldRef(field_ref) => {
                 comparable.not_like(quaint::ast::concat::<'_, Expression<'_>>(vec![
@@ -1053,17 +1079,20 @@ fn insensitive_scalar_filter(
     let condition = match cond {
         ScalarCondition::Equals(ConditionValue::Value(PrismaValue::Null)) => comparable.is_null(),
         ScalarCondition::Equals(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.compare_raw("ILIKE", prisma_value_to_like_expression(value)),
             ConditionValue::FieldRef(field_ref) => comparable.compare_raw("ILIKE", field_ref.aliased_col(alias, ctx)),
         },
         ScalarCondition::NotEquals(ConditionValue::Value(PrismaValue::Null)) => comparable.is_not_null(),
         ScalarCondition::NotEquals(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.compare_raw("NOT ILIKE", prisma_value_to_like_expression(value)),
             ConditionValue::FieldRef(field_ref) => {
                 comparable.compare_raw("NOT ILIKE", field_ref.aliased_col(alias, ctx))
             }
         },
         ScalarCondition::Contains(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.compare_raw("ILIKE", like_contains_pattern(value)),
             ConditionValue::FieldRef(field_ref) => comparable.compare_raw(
                 "ILIKE",
@@ -1075,6 +1104,7 @@ fn insensitive_scalar_filter(
             ),
         },
         ScalarCondition::NotContains(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.compare_raw("NOT ILIKE", like_contains_pattern(value)),
             ConditionValue::FieldRef(field_ref) => comparable.compare_raw(
                 "NOT ILIKE",
@@ -1086,6 +1116,7 @@ fn insensitive_scalar_filter(
             ),
         },
         ScalarCondition::StartsWith(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.compare_raw("ILIKE", like_starts_with_pattern(value)),
             ConditionValue::FieldRef(field_ref) => comparable.compare_raw(
                 "ILIKE",
@@ -1093,6 +1124,7 @@ fn insensitive_scalar_filter(
             ),
         },
         ScalarCondition::NotStartsWith(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.compare_raw("NOT ILIKE", like_starts_with_pattern(value)),
             ConditionValue::FieldRef(field_ref) => comparable.compare_raw(
                 "NOT ILIKE",
@@ -1100,6 +1132,7 @@ fn insensitive_scalar_filter(
             ),
         },
         ScalarCondition::EndsWith(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.compare_raw("ILIKE", like_ends_with_pattern(value)),
             ConditionValue::FieldRef(field_ref) => comparable.compare_raw(
                 "ILIKE",
@@ -1107,6 +1140,7 @@ fn insensitive_scalar_filter(
             ),
         },
         ScalarCondition::NotEndsWith(value) => match value {
+            ConditionValue::DbClock(_) => unreachable!("the query schema offers the clock only for comparisons"),
             ConditionValue::Value(value) => comparable.compare_raw("NOT ILIKE", like_ends_with_pattern(value)),
             ConditionValue::FieldRef(field_ref) => comparable.compare_raw(
                 "NOT ILIKE",
@@ -1245,6 +1279,7 @@ fn convert_value<'a>(
     match value.into() {
         ConditionValue::Value(pv) => convert_pv(field, pv, ctx),
         ConditionValue::FieldRef(field_ref) => field_ref.aliased_col(alias, ctx).into(),
+        ConditionValue::DbClock(clock) => db_clock_for_field(field, clock),
     }
 }
 
@@ -1257,6 +1292,7 @@ fn convert_first_value<'a>(
     match value.into() {
         ConditionValue::Value(pv) => convert_pv(fields.first().unwrap(), pv, ctx),
         ConditionValue::FieldRef(field_ref) => field_ref.aliased_col(alias, ctx).into(),
+        ConditionValue::DbClock(clock) => db_clock_for_field(fields.first().unwrap(), clock),
     }
 }
 
@@ -1333,6 +1369,7 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
         let (expr_json, expr_string) = self;
 
         match (value, target_type) {
+            (ConditionValue::DbClock(_), _) => unreachable!("the query schema offers the clock only for comparisons"),
             // string_contains (value)
             (ConditionValue::Value(value), JsonTargetType::String) => {
                 let contains = match query_mode {
@@ -1411,6 +1448,7 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
     ) -> Expression<'static> {
         let (expr_json, expr_string) = self;
         match (value, target_type) {
+            (ConditionValue::DbClock(_), _) => unreachable!("the query schema offers the clock only for comparisons"),
             // string_starts_with (value)
             (ConditionValue::Value(value), JsonTargetType::String) => {
                 let starts_with = match query_mode {
@@ -1484,6 +1522,7 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
         let (expr_json, expr_string) = self;
 
         match (value, target_type) {
+            (ConditionValue::DbClock(_), _) => unreachable!("the query schema offers the clock only for comparisons"),
             // string_ends_with (value)
             (ConditionValue::Value(value), JsonTargetType::String) => {
                 let ends_with = match query_mode {

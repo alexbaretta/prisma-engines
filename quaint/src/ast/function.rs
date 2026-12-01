@@ -3,6 +3,7 @@ mod average;
 mod coalesce;
 mod concat;
 mod count;
+mod db_clock;
 mod json_array_agg;
 mod json_build_obj;
 mod json_extract;
@@ -25,6 +26,7 @@ pub use average::*;
 pub use coalesce::*;
 pub use concat::*;
 pub use count::*;
+pub use db_clock::*;
 pub use json_array_agg::*;
 pub use json_build_obj::*;
 pub use json_extract::*;
@@ -94,6 +96,10 @@ pub(crate) enum FunctionType<'a> {
     UuidToBinSwapped,
     Uuid,
     Stringify(Stringify<'a>),
+    /// Prisma Lossless fork (feature A).
+    DbClock(DbClock<'a>),
+    /// Prisma Lossless fork (feature A).
+    TimestamptzCast(TimestamptzCast<'a>),
 }
 
 impl<'a> FunctionType<'a> {
@@ -116,6 +122,8 @@ impl<'a> FunctionType<'a> {
             Self::TextSearch(f) => &f.exprs,
             Self::TextSearchRelevance(f) => &f.exprs,
             Self::Stringify(f) => slice::from_ref(&f.expression),
+            Self::DbClock(f) => f.offset_seconds.as_deref().map(slice::from_ref).unwrap_or(&[]),
+            Self::TimestamptzCast(f) => slice::from_ref(&f.expr),
             Self::RowToJson(_)
             | Self::RowNumber(_)
             | Self::Average(_)
@@ -156,7 +164,9 @@ impl<'a> FunctionType<'a> {
             | Self::UuidToBin
             | Self::UuidToBinSwapped
             | Self::Uuid
-            | Self::Stringify(_) => return None,
+            | Self::Stringify(_)
+            | Self::DbClock(_)
+            | Self::TimestamptzCast(_) => return None,
         };
         Some(name)
     }

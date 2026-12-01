@@ -53,6 +53,14 @@ pub mod operations {
     pub const DIVIDE: &str = "divide";
 }
 
+/// Prisma Lossless fork (feature A): the database clock input object.
+pub mod db_clock {
+    /// Name of the input object, and of the scalar the DMMF shows in its place.
+    pub const TYPE_NAME: &str = "DbClock";
+    /// Optional signed offset in seconds (a decimal); absent for the bare clock.
+    pub const OFFSET_SECONDS: &str = "offsetSeconds";
+}
+
 pub mod filters {
     // scalar filters
     pub const EQUALS: &str = "equals";

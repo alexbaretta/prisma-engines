@@ -30,10 +30,18 @@ impl DataInputFieldMapper for CreateDataInputFieldMapper {
                     .parameterizable()
             }
 
-            _ => input_field(sf.name().to_owned(), vec![typ], sf.default_value())
-                .optional_if(!sf.is_required() || sf.default_value().is_some() || sf.is_updated_at())
-                .nullable_if(!sf.is_required())
-                .parameterizable(),
+            _ => {
+                let mut types = vec![typ];
+                // Prisma Lossless fork (feature A): the database clock as a DateTime value.
+                if accepts_db_clock_write(&sf) {
+                    types = with_db_clock_input(types);
+                }
+
+                input_field(sf.name().to_owned(), types, sf.default_value())
+                    .optional_if(!sf.is_required() || sf.default_value().is_some() || sf.is_updated_at())
+                    .nullable_if(!sf.is_required())
+                    .parameterizable()
+            }
         }
     }
 

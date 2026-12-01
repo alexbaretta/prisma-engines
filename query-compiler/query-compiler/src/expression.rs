@@ -331,7 +331,11 @@ impl TryFrom<ScalarWriteOperation> for FieldOperation {
             ScalarWriteOperation::Subtract(val) => Ok(Self::Subtract(val)),
             ScalarWriteOperation::Multiply(val) => Ok(Self::Multiply(val)),
             ScalarWriteOperation::Divide(val) => Ok(Self::Divide(val)),
-            ScalarWriteOperation::Field(_) | ScalarWriteOperation::Unset(_) => Err(UnsupportedScalarWriteOperation(op)),
+            // The database clock cannot be applied in memory; the query schema never accepts it for
+            // the identifier fields this is used for.
+            ScalarWriteOperation::Field(_) | ScalarWriteOperation::Unset(_) | ScalarWriteOperation::DbClock(_) => {
+                Err(UnsupportedScalarWriteOperation(op))
+            }
         }
     }
 }

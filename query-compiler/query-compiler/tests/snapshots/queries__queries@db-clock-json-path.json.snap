@@ -1,0 +1,17 @@
+---
+source: query-compiler/query-compiler/tests/queries.rs
+expression: pretty
+input_file: query-compiler/query-compiler/tests/data/db-clock-json-path.json
+snapshot_kind: text
+---
+dataMap {
+    id: BigInt (id)
+    issuedAt: DateTime (issuedAt)
+    expiresAt: DateTime (expiresAt)
+    seenAt: DateTime? (seenAt)
+    doc: Json (doc)
+}
+query «SELECT "t0"."id", "t0"."issuedAt", "t0"."expiresAt", "t0"."seenAt",
+       "t0"."doc" FROM "public"."Token" AS "t0" WHERE (("t0"."doc"#>>ARRAY[$1,
+       $2]::text[]))::timestamptz > clock_timestamp()»
+params [const(String("grant")), const(String("until"))]
