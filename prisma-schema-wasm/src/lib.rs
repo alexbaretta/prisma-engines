@@ -204,3 +204,13 @@ pub fn debug_panic() {
     register_panic_hook();
     panic!("This is the panic triggered by `prisma_fmt::debug_panic()`");
 }
+
+/// Fork-only features of this schema wasm, checked by the Prisma Lossless
+/// TypeScript side before it relies on them. Each feature adds its name here.
+pub const PRISMA_SCHEMA_FORK_CAPABILITIES: &[&str] = &[];
+
+/// Returns the Prisma Lossless fork identity of this module as JSON.
+#[wasm_bindgen(js_name = forkIdentity)]
+pub fn fork_identity() -> String {
+    fork_identity::ForkIdentity::new("prisma-schema-wasm", env!("GIT_HASH"), PRISMA_SCHEMA_FORK_CAPABILITIES).to_json()
+}

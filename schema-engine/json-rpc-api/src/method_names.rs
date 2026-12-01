@@ -10,6 +10,8 @@ pub const DIAGNOSE_MIGRATION_HISTORY: &str = "diagnoseMigrationHistory";
 pub const DIFF: &str = "diff";
 pub const ENSURE_CONNECTION_VALIDITY: &str = "ensureConnectionValidity";
 pub const EVALUATE_DATA_LOSS: &str = "evaluateDataLoss";
+/// Prisma Lossless fork: reports the engine's fork identity and capabilities.
+pub const GET_FORK_IDENTITY: &str = "getForkIdentity";
 pub const GET_DATABASE_VERSION: &str = "getDatabaseVersion";
 pub const INTROSPECT: &str = "introspect";
 pub const INTROSPECT_SQL: &str = "introspectSql";
@@ -30,6 +32,7 @@ pub const METHOD_NAMES: &[&str] = &[
     DIFF,
     ENSURE_CONNECTION_VALIDITY,
     EVALUATE_DATA_LOSS,
+    GET_FORK_IDENTITY,
     GET_DATABASE_VERSION,
     INTROSPECT,
     INTROSPECT_SQL,

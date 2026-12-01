@@ -1439,6 +1439,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00b0228411908ca8685dba7fc2cdd70ec9990a6e753e89b6ac91a84c40fbaf4b"
 
 [[package]]
+name = "fork-identity"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "form_urlencoded"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3432,6 +3440,8 @@ dependencies = [
 name = "prisma-schema-build"
 version = "0.1.0"
 dependencies = [
+ "build-utils",
+ "fork-identity",
  "prisma-fmt",
  "wasm-bindgen",
  "wasm-logger",
@@ -3701,6 +3711,7 @@ name = "query-compiler-wasm"
 version = "0.1.0"
 dependencies = [
  "build-utils",
+ "fork-identity",
  "js-sys",
  "psl",
  "quaint",
@@ -4434,10 +4445,12 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bon",
+ "build-utils",
  "chrono",
  "connection-string",
  "crosstarget-utils",
  "enumflags2",
+ "fork-identity",
  "futures",
  "hashbrown 0.16.0",
  "json-rpc-api",

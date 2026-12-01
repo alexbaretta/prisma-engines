@@ -65,6 +65,11 @@ async fn run_command(
     cmd: &str,
     params: Params,
 ) -> Result<serde_json::Value, JsonRpcError> {
+    if cmd == GET_FORK_IDENTITY {
+        // Answered without the engine state: it needs no database connection.
+        return Ok(serde_json::to_value(crate::SCHEMA_ENGINE_FORK_IDENTITY).expect("ForkIdentity serializes to JSON"));
+    }
+
     let executor = executor.read_owned().await;
     match cmd {
         APPLY_MIGRATIONS => render(executor.apply_migrations(params.parse()?).await),

@@ -962,3 +962,63 @@ async fn test_missing_datasource_url_gives_proper_error() {
         stderr
     );
 }
+
+#[test]
+fn get_fork_identity_reports_the_prisma_lossless_fork() {
+    let tmpdir = tempfile::tempdir().unwrap();
+    let mut command = Command::new(schema_engine_bin_path());
+    command.datasource_url(format!("file:{}/dev.db", tmpdir.path().to_string_lossy()));
+
+    with_child_process(command, |process| {
+        let stdin = process.stdin.as_mut().unwrap();
+        let mut stdout = BufReader::new(process.stdout.as_mut().unwrap());
+
+        stdin
+            .write_all(br#"{ "jsonrpc": "2.0", "method": "getForkIdentity", "id": 1, "params": {} }"#)
+            .unwrap();
+        stdin.write_all(b"\n").unwrap();
+
+        let mut response = String::new();
+        stdout.read_line(&mut response).unwrap();
+
+        let response: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(
+            response,
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "result": {
+                    "fork": "prisma-lossless",
+                    "engine": "schema-engine",
+                    "commit": env!("GIT_HASH"),
+                    "capabilities": [],
+                },
+                "id": 1,
+            })
+        );
+    })
+}
+
+#[test]
+fn unknown_json_rpc_methods_are_rejected_as_method_not_found() {
+    // A stock schema engine answers `getForkIdentity` this way; the TypeScript
+    // side relies on this error code to detect a non-fork engine.
+    let tmpdir = tempfile::tempdir().unwrap();
+    let mut command = Command::new(schema_engine_bin_path());
+    command.datasource_url(format!("file:{}/dev.db", tmpdir.path().to_string_lossy()));
+
+    with_child_process(command, |process| {
+        let stdin = process.stdin.as_mut().unwrap();
+        let mut stdout = BufReader::new(process.stdout.as_mut().unwrap());
+
+        stdin
+            .write_all(br#"{ "jsonrpc": "2.0", "method": "noSuchMethod", "id": 1, "params": {} }"#)
+            .unwrap();
+        stdin.write_all(b"\n").unwrap();
+
+        let mut response = String::new();
+        stdout.read_line(&mut response).unwrap();
+
+        let response: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(response["error"]["code"], serde_json::json!(-32601));
+    })
+}

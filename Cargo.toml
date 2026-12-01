@@ -165,6 +165,7 @@ quaint = { path = "./quaint", default-features = false }
 prisma-fmt.path = "./prisma-fmt"
 
 build-utils.path = "./libs/build-utils"
+fork-identity.path = "./libs/fork-identity"
 crosstarget-utils.path = "./libs/crosstarget-utils"
 panic-utils.path = "./libs/panic-utils"
 prisma-value.path = "./libs/prisma-value"

@@ -28,6 +28,14 @@ pub use extensions::{ExtensionType, ExtensionTypeConfig};
 use json_rpc::types::{SchemaContainer, SchemasContainer, SchemasWithConfigDir};
 pub use schema_connector;
 
+/// Fork-only features of this schema engine, checked by the Prisma Lossless
+/// TypeScript side before it uses them. Each feature adds its name here.
+pub const SCHEMA_ENGINE_FORK_CAPABILITIES: &[&str] = &[];
+
+/// Identity reported by the `getForkIdentity` JSON-RPC method.
+pub const SCHEMA_ENGINE_FORK_IDENTITY: fork_identity::ForkIdentity =
+    fork_identity::ForkIdentity::new("schema-engine", env!("GIT_HASH"), SCHEMA_ENGINE_FORK_CAPABILITIES);
+
 use ::commands::dialect_for_provider;
 use enumflags2::BitFlags;
 use mongodb_schema_connector::MongoDbSchemaConnector;
