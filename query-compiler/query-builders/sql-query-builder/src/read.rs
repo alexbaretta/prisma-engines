@@ -8,7 +8,7 @@ use crate::{
     filter::FilterBuilder,
     model_extensions::{AsColumn, AsColumns, AsTable, ColumnStyle},
     nested_aggregations,
-    ordering::OrderByBuilder,
+    ordering::{OrderByBuilder, OrderByDefinition},
     sql_trace::SqlTraceComment,
 };
 
@@ -62,50 +62,18 @@ impl SelectDefinition for QueryArguments {
         virtual_selections: impl IntoIterator<Item = &'a VirtualSelection>,
         ctx: &Context<'_>,
     ) -> (Select<'static>, Vec<Expression<'static>>) {
-        let order_by_definitions = OrderByBuilder::default().build(&self, ctx);
-        let cursor_condition = cursor_condition::build(&self, model, &order_by_definitions, ctx);
-        let aggregation_joins = nested_aggregations::build(virtual_selections, ctx);
-
         let limit = if self.ignore_take { None } else { self.take.abs() };
         let skip = if self.ignore_skip { 0 } else { self.skip.unwrap_or(0) };
 
-        let (filter, filter_joins) = self
-            .filter
-            .map(|f| FilterBuilder::with_top_level_joins().visit_filter(f, ctx))
-            .unwrap_or((ConditionTree::NoCondition, None));
+        let UnorderedSelect {
+            select,
+            order_by,
+            aggregation_columns,
+        } = unordered_select(&self, model, virtual_selections, ctx);
 
-        let conditions = match (filter, cursor_condition) {
-            (ConditionTree::NoCondition, cursor) => cursor,
-            (filter, ConditionTree::NoCondition) => filter,
-            (filter, cursor) => ConditionTree::and(filter, cursor),
-        };
+        let select_ast = select.offset(skip as usize);
 
-        // Add joins necessary to the ordering
-        let joined_table = order_by_definitions
-            .iter()
-            .flat_map(|j| &j.joins)
-            .fold(model.as_table(ctx), |acc, join| acc.join(join.clone().data));
-
-        // Add joins necessary to the nested aggregations
-        let joined_table = aggregation_joins
-            .joins
-            .into_iter()
-            .fold(joined_table, |acc, join| acc.join(join.data));
-
-        let joined_table = if let Some(filter_joins) = filter_joins {
-            filter_joins
-                .into_iter()
-                .fold(joined_table, |acc, join| acc.join(join.data))
-        } else {
-            joined_table
-        };
-
-        let select_ast = Select::from_table(joined_table)
-            .so_that(conditions)
-            .offset(skip as usize)
-            .add_traceparent(ctx.traceparent);
-
-        let select_ast = order_by_definitions
+        let select_ast = order_by
             .iter()
             .fold(select_ast, |acc, o| acc.order_by(o.order_definition.clone()));
 
@@ -121,9 +89,72 @@ impl SelectDefinition for QueryArguments {
         };
 
         match limit {
-            Some(limit) => (select_ast.limit(limit as usize), aggregation_joins.columns),
-            None => (select_ast, aggregation_joins.columns),
+            Some(limit) => (select_ast.limit(limit as usize), aggregation_columns),
+            None => (select_ast, aggregation_columns),
         }
+    }
+}
+
+/// A records query before its `ORDER BY`, `DISTINCT ON`, `OFFSET` and `LIMIT`: the table with every
+/// join the ordering, nested aggregations and filters need, and the filter and cursor condition.
+pub(crate) struct UnorderedSelect {
+    pub(crate) select: Select<'static>,
+    /// The ordering, already reversed for a negative `take`.
+    pub(crate) order_by: Vec<OrderByDefinition>,
+    /// Columns of the nested aggregations (e.g. relation counts) to add to the selection.
+    pub(crate) aggregation_columns: Vec<Expression<'static>>,
+}
+
+pub(crate) fn unordered_select<'a>(
+    args: &QueryArguments,
+    model: &Model,
+    virtual_selections: impl IntoIterator<Item = &'a VirtualSelection>,
+    ctx: &Context<'_>,
+) -> UnorderedSelect {
+    let order_by_definitions = OrderByBuilder::default().build(args, ctx);
+    let cursor_condition = cursor_condition::build(args, model, &order_by_definitions, ctx);
+    let aggregation_joins = nested_aggregations::build(virtual_selections, ctx);
+
+    let (filter, filter_joins) = args
+        .filter
+        .clone()
+        .map(|f| FilterBuilder::with_top_level_joins().visit_filter(f, ctx))
+        .unwrap_or((ConditionTree::NoCondition, None));
+
+    let conditions = match (filter, cursor_condition) {
+        (ConditionTree::NoCondition, cursor) => cursor,
+        (filter, ConditionTree::NoCondition) => filter,
+        (filter, cursor) => ConditionTree::and(filter, cursor),
+    };
+
+    // Add joins necessary to the ordering
+    let joined_table = order_by_definitions
+        .iter()
+        .flat_map(|j| &j.joins)
+        .fold(model.as_table(ctx), |acc, join| acc.join(join.clone().data));
+
+    // Add joins necessary to the nested aggregations
+    let joined_table = aggregation_joins
+        .joins
+        .into_iter()
+        .fold(joined_table, |acc, join| acc.join(join.data));
+
+    let joined_table = if let Some(filter_joins) = filter_joins {
+        filter_joins
+            .into_iter()
+            .fold(joined_table, |acc, join| acc.join(join.data))
+    } else {
+        joined_table
+    };
+
+    let select = Select::from_table(joined_table)
+        .so_that(conditions)
+        .add_traceparent(ctx.traceparent);
+
+    UnorderedSelect {
+        select,
+        order_by: order_by_definitions,
+        aggregation_columns: aggregation_joins.columns,
     }
 }
 

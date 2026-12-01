@@ -1,3 +1,4 @@
+use psl::datamodel_connector::Flavour;
 use query_builder::QueryArgumentsExt;
 use query_core::ReadQuery;
 use query_structure::{QueryArguments, RelationLoadStrategy};
@@ -49,6 +50,20 @@ pub fn extract_in_memory_ops_for_nested_query(args: &mut QueryArguments, has_uni
         .maybe_pagination(must_paginate_in_memory.then(|| extract_pagination(args)))
         .maybe_distinct(must_distinct_in_memory.then(|| extract_distinct_by(args, RelationLoadStrategy::Query)))
         .build()
+}
+
+/// Prisma Lossless fork (feature B): whether a nested one-to-many read is paginated per parent in
+/// SQL (see `sql_query_builder::per_parent`) instead of in memory: on PostgreSQL, whenever
+/// `take`, `skip` or `cursor` would otherwise be applied in memory, unless a `distinct` (which
+/// comes first) is involved.
+pub fn paginates_per_parent_in_db(args: &QueryArguments, has_unique_parent: bool) -> bool {
+    let needs_pagination = args.take.is_some() || args.skip.is_some() || args.cursor.is_some();
+    let would_paginate_in_memory = !has_unique_parent || args.requires_inmemory_processing(RelationLoadStrategy::Query);
+
+    needs_pagination
+        && would_paginate_in_memory
+        && args.distinct.is_none()
+        && args.model().dm.schema.connector.flavour() == Flavour::Postgres
 }
 
 fn extract_pagination(args: &mut QueryArguments) -> Pagination {

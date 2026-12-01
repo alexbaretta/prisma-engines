@@ -185,6 +185,10 @@ pub(crate) trait JoinSelectBuilder {
             // SELECT <foreign_keys>, <orderby columns>
             inner.with_columns(selection.into())
         } else {
+            // Prisma Lossless fork (feature B): a paginated nested read orders by the primary key last,
+            // so which rows a page holds does not depend on how the database breaks ties.
+            let tiebreak = pagination_tiebreak(&rs.args);
+
             // select ordering, distinct, filtering & join fields from child selections to order,
             // filter & join them on the outer query
             let inner_selection: Vec<Column<'_>> = FieldSelection::union(vec![
@@ -192,6 +196,7 @@ pub(crate) trait JoinSelectBuilder {
                 distinct_selection(rs),
                 filtering_selection(rs),
                 relation_selection(rs),
+                FieldSelection::from(tiebreak.clone()),
             ])
             .into_projection()
             .as_columns(ctx)
@@ -215,6 +220,7 @@ pub(crate) trait JoinSelectBuilder {
                 .with_distinct(&rs.args, inner_alias)
                 // ORDER BY ...
                 .with_ordering(&rs.args, Some(inner_alias.to_string()), ctx)
+                .with_tiebreak(&tiebreak, rs.args.take.is_reversed(), inner_alias)
                 // WHERE ...
                 .with_filters(rs.args.filter.clone(), Some(inner_alias), ctx)
                 // LIMIT $1 OFFSET $2
@@ -408,6 +414,7 @@ pub(crate) trait SelectBuilderExt<'a> {
     fn with_filters(self, filter: Option<Filter>, parent_alias: Option<Alias>, ctx: &Context<'_>) -> Select<'a>;
     fn with_pagination(self, args: &QueryArguments, override_empty_take: Option<i64>) -> Select<'a>;
     fn with_ordering(self, args: &QueryArguments, parent_alias: Option<String>, ctx: &Context<'_>) -> Select<'a>;
+    fn with_tiebreak(self, tiebreak: &[ScalarFieldRef], reversed: bool, table_alias: Alias) -> Select<'a>;
     fn with_distinct(self, args: &QueryArguments, table_alias: Alias) -> Select<'a>;
     fn with_join_conditions(
         self,
@@ -480,6 +487,15 @@ impl<'a> SelectBuilderExt<'a> for Select<'a> {
         order_by_definitions
             .iter()
             .fold(select, |acc, o| acc.order_by(o.order_definition.clone()))
+    }
+
+    /// Prisma Lossless fork (feature B): `ORDER BY ..., <tiebreak columns>` (descending when the page
+    /// is read backwards, like the rest of the ordering).
+    fn with_tiebreak(self, tiebreak: &[ScalarFieldRef], reversed: bool, table_alias: Alias) -> Select<'a> {
+        tiebreak.iter().fold(self, |select, sf| {
+            let column = Column::from((table_alias.to_table_alias().to_string(), sf.db_name().to_owned()));
+            select.order_by(if reversed { column.descend() } else { column.ascend() })
+        })
     }
 
     fn with_distinct(self, args: &QueryArguments, table_alias: Alias) -> Select<'a> {
@@ -702,6 +718,17 @@ pub(crate) fn aliased_scalar_column(sf: &ScalarField, parent_alias: Alias, ctx: 
 #[inline]
 fn empty_json_array() -> serde_json::Value {
     serde_json::Value::Array(Vec::new())
+}
+
+/// Prisma Lossless fork (feature B): the primary key fields a paginated nested read on PostgreSQL is
+/// ordered by last; none otherwise.
+fn pagination_tiebreak(args: &QueryArguments) -> Vec<ScalarFieldRef> {
+    let paginated = args.take.is_some() || args.skip.is_some();
+    if paginated && connector_flavour(args) == Flavour::Postgres {
+        crate::ordering::primary_key_tiebreak(args)
+    } else {
+        vec![]
+    }
 }
 
 fn connector_flavour(args: &QueryArguments) -> Flavour {

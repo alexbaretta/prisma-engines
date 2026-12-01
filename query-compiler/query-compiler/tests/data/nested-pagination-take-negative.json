@@ -1,0 +1,25 @@
+{
+  "modelName": "Token",
+  "action": "findMany",
+  "query": {
+    "arguments": {
+      "relationLoadStrategy": "query"
+    },
+    "selection": {
+      "$scalars": true,
+      "uses": {
+        "arguments": {
+          "orderBy": [
+            {
+              "usedAt": "asc"
+            }
+          ],
+          "take": -2
+        },
+        "selection": {
+          "$scalars": true
+        }
+      }
+    }
+  }
+}

@@ -15,17 +15,14 @@ let @parent = query «SELECT "public"."User"."id" FROM "public"."User" WHERE 1=1
               params [const(BigInt(0))]
 in let @parent$id = mapField id (get @parent)
    in join (get @parent)
-      with (process {
-               .: {
-                   linkingFields: (userId)
-                   pagination: {
-                       skip: 20
-                       take: 10
-                   }
-               }
-           } (query «SELECT "public"."Post"."id", "public"."Post"."title",
-                     "public"."Post"."userId" FROM "public"."Post" WHERE
-                     "public"."Post"."userId" IN [$1,*] ORDER BY
-                     "public"."Post"."id" ASC OFFSET $2»
-              params [var(@parent$id as Int),
-                      const(BigInt(0))])) on left.(id) = right.(userId) as @nested$posts
+      with (query «SELECT "__prisma_w"."id", "__prisma_w"."title",
+                   "__prisma_w"."userId" FROM (SELECT "public"."Post"."id",
+                   "public"."Post"."title", "public"."Post"."userId",
+                   ROW_NUMBER() OVER(PARTITION BY "public"."Post"."userId" ORDER
+                   BY "public"."Post"."id" ASC) AS "__prisma_rn" FROM
+                   "public"."Post" WHERE "public"."Post"."userId" IN [$1,*]) AS
+                   "__prisma_w" WHERE ("__prisma_w"."__prisma_rn" > $2 AND
+                   "__prisma_w"."__prisma_rn" <= $3) ORDER BY
+                   "__prisma_w"."userId" ASC, "__prisma_w"."__prisma_rn" ASC»
+            params [var(@parent$id as Int), const(BigInt(20)),
+                    const(BigInt(30))]) on left.(id) = right.(userId) as @nested$posts

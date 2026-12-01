@@ -9,6 +9,7 @@ pub mod limit;
 mod model_extensions;
 mod nested_aggregations;
 mod ordering;
+mod per_parent;
 pub mod read;
 #[cfg(feature = "relation_joins")]
 pub mod select;
@@ -163,6 +164,41 @@ impl<'a, V: Visitor<'a>> QueryBuilder for SqlQueryBuilder<'a, V> {
         queries
             .into_iter()
             .map(|query| self.convert_query(query, chunkable))
+            .collect()
+    }
+
+    fn build_get_records_per_parent(
+        &self,
+        model: &Model,
+        query_arguments: QueryArguments,
+        selected_fields: &FieldSelection,
+        partition_by: &[ScalarField],
+    ) -> Result<Vec<DbQuery>, Box<dyn std::error::Error + Send + Sync>> {
+        // Batches split the parents, never one parent's children, so each window stays complete.
+        let chunkable = Chunkable::from(&query_arguments);
+        let max_chunk_size = self
+            .context
+            .max_bind_values()
+            .map(|max_chunk_size| max_chunk_size - TAKE_AND_LIMIT_PARAM_COUNT);
+        let query_arguments = match (chunkable, max_chunk_size) {
+            (Chunkable::Yes, Some(max_chunk_size)) if query_arguments.should_batch(max_chunk_size) => {
+                query_arguments.batched(max_chunk_size)
+            }
+            _ => vec![query_arguments],
+        };
+
+        query_arguments
+            .into_iter()
+            .map(|query_arguments| {
+                let query = per_parent::get_records_per_parent(
+                    model,
+                    selected_fields,
+                    query_arguments,
+                    partition_by,
+                    &self.context,
+                );
+                self.convert_query(query, chunkable)
+            })
             .collect()
     }
 

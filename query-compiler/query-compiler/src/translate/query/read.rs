@@ -1,10 +1,10 @@
 use crate::{
     TranslateError, binding,
-    expression::{Binding, Expression, JoinExpression},
+    expression::{Binding, Expression, InMemoryOps, JoinExpression},
     translate::TranslateResult,
 };
 use itertools::Itertools;
-use query_builder::{ConditionalLink, QueryBuilder, RelationLinkage};
+use query_builder::{ConditionalLink, DbQuery, QueryBuilder, RelationLinkage};
 use query_core::{
     AggregateRecordsQuery, DataExpectation, DataOperation, MissingRecord, QueryGraphBuilderError, QueryOption,
     QueryOptions, ReadQuery, RelatedRecordsQuery,
@@ -243,13 +243,20 @@ fn build_read_related_records(
 
     let selected_fields = rrq.selected_fields.without_relations().into_virtuals_last();
 
-    let mut in_memory_ops =
-        in_memory_processing::extract_in_memory_ops_for_nested_query(&mut rrq.args, has_unique_parent);
+    let is_many_to_many = rrq.parent_field.relation().is_many_to_many();
+    // Prisma Lossless fork (feature B): one-to-many children are paginated per parent in SQL.
+    let per_parent = !is_many_to_many && in_memory_processing::paginates_per_parent_in_db(&rrq.args, has_unique_parent);
 
-    let (mut child_query, join) = if rrq.parent_field.relation().is_many_to_many() {
+    let mut in_memory_ops = if per_parent {
+        InMemoryOps::default()
+    } else {
+        in_memory_processing::extract_in_memory_ops_for_nested_query(&mut rrq.args, has_unique_parent)
+    };
+
+    let (mut child_query, join) = if is_many_to_many {
         build_read_m2m_query(linkage, rrq.args, &selected_fields, builder)?
     } else {
-        build_read_one2m_query(linkage, rrq.args, &selected_fields, builder)?
+        build_read_one2m_query(linkage, rrq.args, &selected_fields, per_parent, builder)?
     };
 
     in_memory_ops.linking_fields = Some(join.fields.clone());
@@ -304,6 +311,7 @@ fn build_read_one2m_query(
     linkage: RelationLinkage,
     mut args: QueryArguments,
     selected_fields: &FieldSelection,
+    per_parent: bool,
     builder: &dyn QueryBuilder,
 ) -> TranslateResult<(Expression, JoinMetadata)> {
     let (field, conditions_per_field) = linkage.into_parent_field_and_conditions();
@@ -325,13 +333,26 @@ fn build_read_one2m_query(
 
     args.filter = Some(Filter::And(filters));
 
-    let expr = build_get_records(
-        builder,
-        &field.related_model(),
-        args,
-        selected_fields,
-        RelationLoadStrategy::Query,
-    )?;
+    let expr = if per_parent {
+        concat_queries(
+            builder
+                .build_get_records_per_parent(
+                    &field.related_model(),
+                    args,
+                    selected_fields,
+                    &field.related_field().left_scalars(),
+                )
+                .map_err(TranslateError::QueryBuildFailure)?,
+        )
+    } else {
+        build_get_records(
+            builder,
+            &field.related_model(),
+            args,
+            selected_fields,
+            RelationLoadStrategy::Query,
+        )?
+    };
 
     Ok((
         expr,
@@ -354,9 +375,16 @@ fn build_get_records(
     selected_fields: &FieldSelection,
     relation_load_strategy: RelationLoadStrategy,
 ) -> Result<Expression, TranslateError> {
-    Ok(builder
-        .build_get_records(model, args, selected_fields, relation_load_strategy)
-        .map_err(TranslateError::QueryBuildFailure)?
+    Ok(concat_queries(
+        builder
+            .build_get_records(model, args, selected_fields, relation_load_strategy)
+            .map_err(TranslateError::QueryBuildFailure)?,
+    ))
+}
+
+/// One query, or the concatenation of a query's batches.
+fn concat_queries(queries: Vec<DbQuery>) -> Expression {
+    queries
         .into_iter()
         .map(Expression::Query)
         .reduce(|acc, q| match acc {
@@ -366,7 +394,7 @@ fn build_get_records(
             }
             _ => Expression::Concat(vec![acc, q]),
         })
-        .expect("should always have at least one query"))
+        .expect("should always have at least one query")
 }
 
 fn convert_options_to_validation(expr: Expression, options: QueryOptions) -> Expression {

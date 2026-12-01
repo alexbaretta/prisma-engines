@@ -314,3 +314,23 @@ pub fn into_order(prisma_order: &SortOrder, nulls_order: Option<&NullsOrder>, re
         (SortOrder::Descending, Some(NullsOrder::Last), true) => Order::AscNullsFirst,
     }
 }
+
+/// Prisma Lossless fork (feature B): the primary key fields that make a paginated ordering
+/// deterministic, i.e. those the ordering does not already list at its top level, in key order.
+pub(crate) fn primary_key_tiebreak(args: &QueryArguments) -> Vec<ScalarFieldRef> {
+    let ordered_by: Vec<&str> = args
+        .order_by
+        .iter()
+        .filter_map(|o| match o {
+            OrderBy::Scalar(o) if o.path.is_empty() => Some(o.field.db_name()),
+            _ => None,
+        })
+        .collect();
+
+    args.model()
+        .primary_identifier()
+        .scalars()
+        .filter(|sf| !ordered_by.contains(&sf.db_name()))
+        .cloned()
+        .collect()
+}

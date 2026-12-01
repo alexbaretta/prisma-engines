@@ -1,0 +1,29 @@
+{
+  "modelName": "Token",
+  "action": "findMany",
+  "query": {
+    "arguments": {},
+    "selection": {
+      "$scalars": true,
+      "uses": {
+        "arguments": {
+          "orderBy": [
+            {
+              "usedAt": "desc"
+            }
+          ],
+          "cursor": {
+            "id": {
+              "$type": "BigInt",
+              "value": "10"
+            }
+          },
+          "take": 3
+        },
+        "selection": {
+          "$scalars": true
+        }
+      }
+    }
+  }
+}

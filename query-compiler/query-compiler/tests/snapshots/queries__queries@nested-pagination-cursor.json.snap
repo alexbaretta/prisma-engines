@@ -1,0 +1,56 @@
+---
+source: query-compiler/query-compiler/tests/queries.rs
+expression: pretty
+input_file: query-compiler/query-compiler/tests/data/nested-pagination-cursor.json
+snapshot_kind: text
+---
+dataMap {
+    id: BigInt (id)
+    issuedAt: DateTime (issuedAt)
+    expiresAt: DateTime (expiresAt)
+    seenAt: DateTime? (seenAt)
+    doc: Json (doc)
+    uses (from @nested$uses): {
+        id: BigInt (id)
+        tokenId: BigInt (tokenId)
+        usedAt: DateTime (usedAt)
+    }
+}
+let @parent = query «SELECT "public"."Token"."id", "public"."Token"."issuedAt",
+                     "public"."Token"."expiresAt", "public"."Token"."seenAt",
+                     "public"."Token"."doc" FROM "public"."Token" WHERE 1=1
+                     OFFSET $1»
+              params [const(BigInt(0))]
+in let @parent$id = mapField id (get @parent)
+   in join (get @parent)
+      with (query «SELECT "__prisma_w"."id", "__prisma_w"."tokenId",
+                   "__prisma_w"."usedAt" FROM (SELECT "public"."TokenUse"."id",
+                   "public"."TokenUse"."tokenId", "public"."TokenUse"."usedAt",
+                   ROW_NUMBER() OVER(PARTITION BY "public"."TokenUse"."tokenId"
+                   ORDER BY "public"."TokenUse"."usedAt" DESC,
+                   "public"."TokenUse"."id" ASC) AS "__prisma_rn" FROM
+                   "public"."TokenUse" WHERE ("public"."TokenUse"."tokenId" IN
+                   [$1,*] AND "public"."TokenUse"."usedAt" <= (SELECT
+                   "public"."TokenUse"."usedAt" FROM "public"."TokenUse" WHERE
+                   ("public"."TokenUse"."id") = ($2)))) AS "__prisma_w" INNER
+                   JOIN (SELECT "__prisma_cw"."tokenId",
+                   "__prisma_cw"."__prisma_rn" FROM (SELECT
+                   "public"."TokenUse"."id", "public"."TokenUse"."tokenId",
+                   "public"."TokenUse"."usedAt", ROW_NUMBER() OVER(PARTITION BY
+                   "public"."TokenUse"."tokenId" ORDER BY
+                   "public"."TokenUse"."usedAt" DESC, "public"."TokenUse"."id"
+                   ASC) AS "__prisma_rn" FROM "public"."TokenUse" WHERE
+                   ("public"."TokenUse"."tokenId" IN [$3,*] AND
+                   "public"."TokenUse"."usedAt" <= (SELECT
+                   "public"."TokenUse"."usedAt" FROM "public"."TokenUse" WHERE
+                   ("public"."TokenUse"."id") = ($4)))) AS "__prisma_cw" WHERE
+                   "__prisma_cw"."id" = $5) AS "__prisma_c" ON
+                   "__prisma_w"."tokenId" = "__prisma_c"."tokenId" WHERE
+                   ("__prisma_w"."__prisma_rn" >= ("__prisma_c"."__prisma_rn" +
+                   $6) AND "__prisma_w"."__prisma_rn" <
+                   ("__prisma_c"."__prisma_rn" + $7)) ORDER BY
+                   "__prisma_w"."tokenId" ASC, "__prisma_w"."__prisma_rn" ASC»
+            params [var(@parent$id as BigInt), const(BigInt(10)),
+                    var(@parent$id as BigInt), const(BigInt(10)),
+                    const(BigInt(10)), const(BigInt(0)),
+                    const(BigInt(3))]) on left.(id) = right.(tokenId) as @nested$uses

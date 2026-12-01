@@ -21,6 +21,17 @@ pub trait QueryBuilder {
         relation_load_strategy: RelationLoadStrategy,
     ) -> Result<Vec<DbQuery>, Box<dyn std::error::Error + Send + Sync>>;
 
+    /// Prisma Lossless fork (feature B): records of `model` that are children of several parents,
+    /// with `take`, `skip` and `cursor` applied per parent (the parents are told apart by
+    /// `partition_by`, the children's link to them) in the database instead of in memory.
+    fn build_get_records_per_parent(
+        &self,
+        model: &Model,
+        query_arguments: QueryArguments,
+        selected_fields: &FieldSelection,
+        partition_by: &[ScalarField],
+    ) -> Result<Vec<DbQuery>, Box<dyn std::error::Error + Send + Sync>>;
+
     /// Retrieve related records through an M2M relation.
     #[cfg(feature = "relation_joins")]
     fn build_get_related_records(
