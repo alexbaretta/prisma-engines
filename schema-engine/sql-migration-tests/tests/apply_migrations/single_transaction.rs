@@ -9,7 +9,9 @@ use sql_migration_tests::{test_api::*, utils::list_migrations};
 use tempfile::TempDir;
 use user_facing_errors::{
     UserFacingError,
-    schema_engine::{SingleTransactionMigrationFailed, SingleTransactionMigrationRefused, SingleTransactionUnsupportedProvider},
+    schema_engine::{
+        SingleTransactionMigrationFailed, SingleTransactionMigrationRefused, SingleTransactionUnsupportedProvider,
+    },
 };
 
 /// Writes `<dir>/<name>/migration.sql`. Names start with a 14-digit timestamp
@@ -68,7 +70,10 @@ fn single_transaction_applies_all_pending_migrations(mut api: TestApi) {
         assert_eq!(row.get("finished").unwrap().as_bool(), Some(true));
         assert_eq!(row.get("no_logs").unwrap().as_bool(), Some(true));
         let checksum = row.get("checksum").unwrap().to_string().unwrap();
-        assert!(directory.matches_checksum(&checksum).unwrap(), "checksum of the original file");
+        assert!(
+            directory.matches_checksum(&checksum).unwrap(),
+            "checksum of the original file"
+        );
     }
 
     // Nothing left to apply.
@@ -122,7 +127,11 @@ fn single_transaction_rolls_back_everything_when_a_statement_fails(mut api: Test
         "{}",
         error.message
     );
-    assert!(error.message.contains("Database error code: 42P01"), "{}", error.message);
+    assert!(
+        error.message.contains("Database error code: 42P01"),
+        "{}",
+        error.message
+    );
 
     // No table from any migration, and no migrations table created by this run.
     assert_eq!(public_tables(&mut api), Vec::<String>::new());
@@ -187,7 +196,11 @@ fn single_transaction_refuses_a_script_before_any_write(mut api: TestApi) {
 fn single_transaction_refuses_a_stray_commit(mut api: TestApi) {
     let dir = api.create_migrations_directory();
     write_migration(&dir, "20240101000001_create_a", CREATE_A);
-    write_migration(&dir, "20240101000002_stray", "CREATE TABLE \"B\" (id INTEGER);\nCOMMIT;\n");
+    write_migration(
+        &dir,
+        "20240101000002_stray",
+        "CREATE TABLE \"B\" (id INTEGER);\nCOMMIT;\n",
+    );
 
     let error = api
         .apply_migrations(&dir)
@@ -198,7 +211,11 @@ fn single_transaction_refuses_a_stray_commit(mut api: TestApi) {
 
     assert_eq!(error.error_code, SingleTransactionMigrationRefused::ERROR_CODE);
     assert!(error.message.contains("statement 2 (`COMMIT`)"), "{}", error.message);
-    assert!(error.message.contains("without a matching `BEGIN`"), "{}", error.message);
+    assert!(
+        error.message.contains("without a matching `BEGIN`"),
+        "{}",
+        error.message
+    );
     assert_eq!(public_tables(&mut api), Vec::<String>::new());
 }
 
@@ -228,7 +245,11 @@ fn single_transaction_applies_a_whole_file_wrapper(mut api: TestApi) {
         "checksum",
     );
     let migrations = Migrations::from_migration_list(&list_migrations(dir.path()).unwrap());
-    assert!(migrations.migration_directories[0].matches_checksum(&checksum[0]).unwrap());
+    assert!(
+        migrations.migration_directories[0]
+            .matches_checksum(&checksum[0])
+            .unwrap()
+    );
 }
 
 #[test_connector(tags(Postgres), exclude(CockroachDb))]
