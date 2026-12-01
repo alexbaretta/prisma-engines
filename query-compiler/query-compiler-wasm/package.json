@@ -1,10 +1,10 @@
 {
-  "name": "@prisma/query-compiler-wasm",
+  "name": "@prisma-lossless/query-compiler-wasm",
   "version": "0.0.0",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/prisma/prisma-engines",
+    "url": "https://github.com/alexbaretta/prisma-engines",
     "directory": "query-compiler/query-compiler-wasm"
   }
 }
