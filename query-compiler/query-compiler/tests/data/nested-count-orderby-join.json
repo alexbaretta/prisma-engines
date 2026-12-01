@@ -1,0 +1,16 @@
+{
+  "modelName": "Employee",
+  "action": "findMany",
+  "query": {
+    "arguments": { "relationLoadStrategy": "join" },
+    "selection": {
+      "id": true,
+      "managed": {
+        "arguments": {
+          "orderBy": [{ "managed": { "_count": "desc" } }]
+        },
+        "selection": { "id": true }
+      }
+    }
+  }
+}
