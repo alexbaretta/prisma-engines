@@ -20,6 +20,13 @@ pub(crate) struct PreparedStatement<'a> {
     pub(crate) text: &'a str,
 }
 
+impl PreparedStatement<'_> {
+    /// The first line of the statement, shortened, for error messages.
+    pub(crate) fn excerpt(&self) -> String {
+        excerpt(self.text)
+    }
+}
+
 /// Why a script cannot run inside one outer transaction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScriptRefusal {

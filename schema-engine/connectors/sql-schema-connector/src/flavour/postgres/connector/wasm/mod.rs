@@ -4,7 +4,7 @@ pub mod shadow_db;
 
 use crate::BitFlags;
 use crate::flavour::postgres::{ADVISORY_LOCK_TIMEOUT, Circumstances, PostgresProvider};
-use crate::flavour::quaint_error_to_connector_error;
+use crate::flavour::{StatementFailure, quaint_error_to_connector_error};
 use psl::PreviewFeature;
 use quaint::connector::{ExternalConnector, Queryable};
 use schema_connector::{ConnectorError, ConnectorResult};
@@ -92,6 +92,14 @@ impl Connection {
             .execute_script(script)
             .await
             .map_err(|err| ConnectorError::from_source(err, "external connector error"))
+    }
+
+    /// Prisma Lossless fork: single-transaction apply is not supported through
+    /// driver adapters.
+    pub async fn execute_prepared_statement(&self, _statement: &str) -> ConnectorResult<Result<(), StatementFailure>> {
+        Err(ConnectorError::from_msg(
+            "Single-transaction apply is not supported through driver adapters.".to_owned(),
+        ))
     }
 
     async fn dispose(&self) -> ConnectorResult<()> {

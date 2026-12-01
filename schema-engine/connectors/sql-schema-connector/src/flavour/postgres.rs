@@ -4,7 +4,6 @@ mod destructive_change_checker;
 mod renderer;
 mod schema_calculator;
 mod schema_differ;
-#[expect(dead_code, reason = "first used by the single-transaction apply (tasklet D-2)")]
 pub(crate) mod single_transaction_script;
 
 use base64::prelude::*;
@@ -35,7 +34,7 @@ use std::{
 use url::Url;
 use user_facing_errors::schema_engine::DatabaseSchemaInconsistent;
 
-use super::{SqlConnector, SqlDialect, UsingExternalShadowDb};
+use super::{SqlConnector, SqlDialect, StatementFailure, UsingExternalShadowDb};
 
 const ADVISORY_LOCK_TIMEOUT: time::Duration = time::Duration::from_secs(10);
 
@@ -511,6 +510,13 @@ impl SqlConnector for PostgresConnector {
         script: &'a str,
     ) -> BoxFuture<'a, ConnectorResult<()>> {
         self.with_connection(|conn, _| async { conn.apply_migration_script(migration_name, script).await })
+    }
+
+    fn execute_prepared_statement<'a>(
+        &'a mut self,
+        statement: &'a str,
+    ) -> BoxFuture<'a, ConnectorResult<Result<(), StatementFailure>>> {
+        self.with_connection(|conn, _| async { conn.execute_prepared_statement(statement).await })
     }
 
     fn create_database(&mut self) -> BoxFuture<'_, ConnectorResult<String>> {

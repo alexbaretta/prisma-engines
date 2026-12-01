@@ -10,6 +10,7 @@ mod flavour;
 mod introspection;
 mod migration_pair;
 mod same_database;
+mod single_transaction_apply;
 mod sql_destructive_change_checker;
 mod sql_doc_parser;
 mod sql_migration;
@@ -444,6 +445,17 @@ impl SchemaConnector for SqlSchemaConnector {
 
     fn apply_script<'a>(&'a mut self, migration_name: &'a str, script: &'a str) -> BoxFuture<'a, ConnectorResult<()>> {
         Box::pin(apply_migration::apply_script(migration_name, script, self))
+    }
+
+    fn apply_migrations_in_single_transaction<'a>(
+        &'a mut self,
+        migrations: &'a [schema_connector::SingleTransactionMigration<'a>],
+        namespaces: Option<Namespaces>,
+        filters: SchemaFilter,
+    ) -> BoxFuture<'a, ConnectorResult<Vec<String>>> {
+        Box::pin(single_transaction_apply::apply_migrations_in_single_transaction(
+            self, migrations, namespaces, filters,
+        ))
     }
 
     fn ensure_connection_validity(&mut self) -> BoxFuture<'_, ConnectorResult<()>> {

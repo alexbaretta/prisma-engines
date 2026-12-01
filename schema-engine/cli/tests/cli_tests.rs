@@ -990,7 +990,7 @@ fn get_fork_identity_reports_the_prisma_lossless_fork() {
                     "fork": "prisma-lossless",
                     "engine": "schema-engine",
                     "commit": env!("GIT_HASH"),
-                    "capabilities": [],
+                    "capabilities": ["applyMigrations.singleTransaction"],
                 },
                 "id": 1,
             })

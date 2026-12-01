@@ -26,6 +26,7 @@ use crate::{
 };
 
 use super::{Circumstances, MigratePostgresUrl, PostgresProvider};
+use crate::flavour::StatementFailure;
 
 pub type State = crate::flavour::State<Params, (BitFlags<Circumstances>, Connection)>;
 
@@ -160,71 +161,11 @@ impl Connection {
             match client.simple_query(stmt).await {
                 Ok(_) => stmt_offset += stmt.len(),
                 Err(err) => {
-                    let (database_error_code, database_error): (Option<&str>, _) = if let Some(db_error) =
-                        err.as_db_error()
-                    {
-                        let position = if let Some(&ErrorPosition::Original(position)) = db_error.position() {
-                            // Adjust the error position to be relative to the start of the script.
-                            let position = stmt_offset + position as usize;
-                            let mut previous_lines = [""; 5];
-                            let mut byte_index = 0;
-                            let mut error_position = String::new();
-
-                            for (line_idx, line) in script.lines().enumerate() {
-                                // Line numbers start at 1, not 0.
-                                let line_number = line_idx + 1;
-                                byte_index += line.len() + 1; // + 1 for the \n character.
-
-                                if position <= byte_index {
-                                    let numbered_lines = previous_lines
-                                        .iter()
-                                        .enumerate()
-                                        .filter_map(|(idx, line)| {
-                                            line_number
-                                                .checked_sub(previous_lines.len() - idx)
-                                                .map(|idx| (idx, line))
-                                        })
-                                        .map(|(idx, line)| {
-                                            format!(
-                                                "\x1b[1m{:>3}\x1b[0m{}{}",
-                                                idx,
-                                                if line.is_empty() { "" } else { " " },
-                                                line
-                                            )
-                                        })
-                                        .join("\n");
-
-                                    error_position = format!(
-                                        "\n\nPosition:\n{numbered_lines}\n\x1b[1m{line_number:>3}\x1b[1;31m {line}\x1b[0m"
-                                    );
-                                    break;
-                                } else {
-                                    previous_lines = [
-                                        previous_lines[1],
-                                        previous_lines[2],
-                                        previous_lines[3],
-                                        previous_lines[4],
-                                        line,
-                                    ];
-                                }
-                            }
-
-                            error_position
-                        } else {
-                            String::new()
-                        };
-
-                        let database_error = format!("{db_error}{position}\n\n{db_error:?}");
-
-                        (Some(db_error.code().code()), database_error)
-                    } else {
-                        (err.code().map(|c| c.code()), err.to_string())
-                    };
-
+                    let failure = describe_statement_error(script, stmt_offset, &err);
                     return Err(ConnectorError::user_facing(ApplyMigrationError {
                         migration_name: migration_name.to_owned(),
-                        database_error_code: database_error_code.unwrap_or("none").to_owned(),
-                        database_error,
+                        database_error_code: failure.database_error_code,
+                        database_error: failure.database_error,
                     }));
                 }
             }
@@ -232,8 +173,93 @@ impl Connection {
         Ok(())
     }
 
+    /// Prisma Lossless fork: runs one statement prepared for a single-transaction
+    /// apply, as is (no re-splitting). A database error is returned as a
+    /// [`StatementFailure`] rather than mapped to a user-facing error, because
+    /// the caller reports it as part of a rolled-back transaction.
+    pub async fn execute_prepared_statement(&self, statement: &str) -> ConnectorResult<Result<(), StatementFailure>> {
+        tracing::debug!(query_type = "raw_cmd", statement);
+        Ok(self
+            .0
+            .client()
+            .simple_query(statement)
+            .await
+            .map(drop)
+            .map_err(|err| describe_statement_error(statement, 0, &err)))
+    }
+
     pub async fn close(self) {
         self.0.close().await
+    }
+}
+
+/// Describes a failed statement, with the error position shown relative to
+/// `script` when the statement starts `stmt_offset` bytes into it.
+fn describe_statement_error(
+    script: &str,
+    stmt_offset: usize,
+    err: &connector::tokio_postgres::Error,
+) -> StatementFailure {
+    let Some(db_error) = err.as_db_error() else {
+        return StatementFailure {
+            database_error_code: err.code().map_or("none", |c| c.code()).to_owned(),
+            database_error: err.to_string(),
+        };
+    };
+
+    let position = if let Some(&ErrorPosition::Original(position)) = db_error.position() {
+        // Adjust the error position to be relative to the start of the script.
+        let position = stmt_offset + position as usize;
+        let mut previous_lines = [""; 5];
+        let mut byte_index = 0;
+        let mut error_position = String::new();
+
+        for (line_idx, line) in script.lines().enumerate() {
+            // Line numbers start at 1, not 0.
+            let line_number = line_idx + 1;
+            byte_index += line.len() + 1; // + 1 for the \n character.
+
+            if position <= byte_index {
+                let numbered_lines = previous_lines
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, line)| {
+                        line_number
+                            .checked_sub(previous_lines.len() - idx)
+                            .map(|idx| (idx, line))
+                    })
+                    .map(|(idx, line)| {
+                        format!(
+                            "\x1b[1m{:>3}\x1b[0m{}{}",
+                            idx,
+                            if line.is_empty() { "" } else { " " },
+                            line
+                        )
+                    })
+                    .join("\n");
+
+                error_position =
+                    format!("\n\nPosition:\n{numbered_lines}\n\x1b[1m{line_number:>3}\x1b[1;31m {line}\x1b[0m");
+                break;
+            } else {
+                previous_lines = [
+                    previous_lines[1],
+                    previous_lines[2],
+                    previous_lines[3],
+                    previous_lines[4],
+                    line,
+                ];
+            }
+        }
+
+        error_position
+    } else {
+        String::new()
+    };
+
+    StatementFailure {
+        database_error_code: db_error.code().code().to_owned(),
+        database_error: format!("{db_error}{position}\n\n{db_error:?}"),
     }
 }
 

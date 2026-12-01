@@ -12,6 +12,7 @@ pub struct ApplyMigrations<'a> {
     api: &'a mut dyn SchemaConnector,
     migrations_directory: &'a TempDir,
     namespaces: Option<Namespaces>,
+    single_transaction: bool,
 }
 
 impl<'a> ApplyMigrations<'a> {
@@ -26,7 +27,14 @@ impl<'a> ApplyMigrations<'a> {
             api,
             migrations_directory,
             namespaces,
+            single_transaction: false,
         }
+    }
+
+    /// Prisma Lossless fork: apply in a single transaction.
+    pub fn single_transaction(mut self) -> Self {
+        self.single_transaction = true;
+        self
     }
 
     pub async fn send(self) -> CoreResult<ApplyMigrationsAssertion<'a>> {
@@ -35,6 +43,7 @@ impl<'a> ApplyMigrations<'a> {
             ApplyMigrationsInput {
                 migrations_list,
                 filters: SchemaFilter::default(),
+                single_transaction: self.single_transaction,
             },
             self.api,
             self.namespaces,

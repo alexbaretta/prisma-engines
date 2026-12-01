@@ -235,6 +235,12 @@ pub struct ApplyMigrationsInput {
 
     /// The schema filter to use during the apply migrations.
     pub filters: SchemaFilter,
+
+    /// Prisma Lossless fork: apply all pending migrations and their history rows
+    /// in one transaction, so that either all of them commit or nothing changes.
+    /// PostgreSQL only. Defaults to `false`.
+    #[serde(default)]
+    pub single_transaction: bool,
 }
 
 /// The output of the `applyMigrations` command.

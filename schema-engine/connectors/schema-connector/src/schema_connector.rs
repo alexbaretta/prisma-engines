@@ -111,6 +111,27 @@ pub trait SchemaConnector: Send + Sync + 'static {
     /// managed by the core.
     fn apply_script<'a>(&'a mut self, migration_name: &'a str, script: &'a str) -> BoxFuture<'a, ConnectorResult<()>>;
 
+    /// Prisma Lossless fork: applies `migrations`, in order, together with their
+    /// migration history rows in one database transaction, so that either all
+    /// of them commit or nothing changes. The migrations table is initialized
+    /// inside the same transaction. Returns the names of the applied
+    /// migrations. The caller holds the migration lock and has already
+    /// excluded applied migrations. Only the PostgreSQL connector supports it.
+    fn apply_migrations_in_single_transaction<'a>(
+        &'a mut self,
+        migrations: &'a [SingleTransactionMigration<'a>],
+        namespaces: Option<Namespaces>,
+        filters: SchemaFilter,
+    ) -> BoxFuture<'a, ConnectorResult<Vec<String>>> {
+        let _ = (migrations, namespaces, filters);
+        let provider = self.connector_type().to_owned();
+        Box::pin(async move {
+            Err(crate::ConnectorError::user_facing(
+                user_facing_errors::schema_engine::SingleTransactionUnsupportedProvider { provider },
+            ))
+        })
+    }
+
     /// A string that should identify what database backend is being used. Note that this is not necessarily
     /// the connector name. The SQL connector for example can return "postgresql", "mysql" or "sqlite".
     fn connector_type(&self) -> &'static str;
@@ -239,4 +260,14 @@ pub enum ExternalShadowDatabase {
         /// The preview features.
         preview_features: PreviewFeatures,
     },
+}
+
+/// Prisma Lossless fork: a pending migration for
+/// [`SchemaConnector::apply_migrations_in_single_transaction`].
+#[derive(Debug, Clone, Copy)]
+pub struct SingleTransactionMigration<'a> {
+    /// The migration (directory) name.
+    pub name: &'a str,
+    /// The original migration script, as read from disk.
+    pub script: &'a str,
 }

@@ -30,7 +30,7 @@ pub use schema_connector;
 
 /// Fork-only features of this schema engine, checked by the Prisma Lossless
 /// TypeScript side before it uses them. Each feature adds its name here.
-pub const SCHEMA_ENGINE_FORK_CAPABILITIES: &[&str] = &[];
+pub const SCHEMA_ENGINE_FORK_CAPABILITIES: &[&str] = &["applyMigrations.singleTransaction"];
 
 /// Identity reported by the `getForkIdentity` JSON-RPC method.
 pub const SCHEMA_ENGINE_FORK_IDENTITY: fork_identity::ForkIdentity =

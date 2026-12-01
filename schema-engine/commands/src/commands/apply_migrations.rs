@@ -2,10 +2,11 @@ use crate::{CoreError, CoreResult, json_rpc::types::*};
 use crosstarget_utils::time::ElapsedTimeCounter;
 use schema_connector::{
     ConnectorError, MigrationRecord, Namespaces, PersistenceNotInitializedError, SchemaConnector,
+    SingleTransactionMigration,
     migrations_directory::{MigrationDirectory, Migrations, error_on_changed_provider},
 };
 use tracing::Instrument;
-use user_facing_errors::schema_engine::FoundFailedMigrations;
+use user_facing_errors::schema_engine::{FoundFailedMigrations, SingleTransactionUnsupportedProvider};
 
 pub async fn apply_migrations(
     input: ApplyMigrationsInput,
@@ -15,6 +16,11 @@ pub async fn apply_migrations(
     let start = ElapsedTimeCounter::start();
 
     error_on_changed_provider(&input.migrations_list.lockfile, connector.connector_type())?;
+
+    if input.single_transaction {
+        return apply_migrations_in_single_transaction(input, connector, namespaces).await;
+    }
+
     let migrations_from_filesystem = Migrations::from_migration_list(&input.migrations_list);
 
     connector.acquire_lock().await?;
@@ -98,6 +104,69 @@ pub async fn apply_migrations(
         ))
         .await?
     }
+
+    Ok(ApplyMigrationsOutput {
+        applied_migration_names,
+    })
+}
+
+/// Prisma Lossless fork: `applyMigrations` with `singleTransaction`. Refuses
+/// every provider but PostgreSQL before touching the database; under the
+/// migration lock, lists the history (a missing table means everything is
+/// pending), then lets the connector apply all pending migrations and their
+/// history rows in one transaction.
+async fn apply_migrations_in_single_transaction(
+    input: ApplyMigrationsInput,
+    connector: &mut dyn SchemaConnector,
+    namespaces: Option<Namespaces>,
+) -> CoreResult<ApplyMigrationsOutput> {
+    let provider = connector.connector_type();
+    if provider != "postgresql" {
+        return Err(CoreError::user_facing(SingleTransactionUnsupportedProvider {
+            provider: provider.to_owned(),
+        }));
+    }
+
+    let migrations_from_filesystem = Migrations::from_migration_list(&input.migrations_list);
+
+    connector.acquire_lock().await?;
+
+    let migrations_from_database = connector
+        .migration_persistence()
+        .list_migrations()
+        .await?
+        .unwrap_or_default();
+
+    detect_failed_migrations(&migrations_from_database)?;
+
+    let unapplied_migrations: Vec<&MigrationDirectory> = migrations_from_filesystem
+        .migration_directories
+        .iter()
+        .filter(|fs_migration| {
+            !migrations_from_database
+                .iter()
+                .filter(|db_migration| db_migration.rolled_back_at.is_none())
+                .any(|db_migration| db_migration.migration_name == fs_migration.migration_name())
+        })
+        .collect();
+
+    let scripts = unapplied_migrations
+        .iter()
+        .map(|migration| migration.read_migration_script().map_err(ConnectorError::from))
+        .collect::<Result<Vec<String>, ConnectorError>>()?;
+
+    let migrations: Vec<SingleTransactionMigration<'_>> = unapplied_migrations
+        .iter()
+        .zip(&scripts)
+        .map(|(migration, script)| SingleTransactionMigration {
+            name: migration.migration_name(),
+            script,
+        })
+        .collect();
+
+    let applied_migration_names = connector
+        .apply_migrations_in_single_transaction(&migrations, namespaces, input.filters.into())
+        .await?;
 
     Ok(ApplyMigrationsOutput {
         applied_migration_names,

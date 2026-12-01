@@ -22,7 +22,7 @@ pub mod migrations_directory;
 pub mod warnings;
 
 pub use crate::namespaces::Namespaces;
-pub use crate::schema_connector::{ExternalShadowDatabase, SchemaConnector, SchemaDialect};
+pub use crate::schema_connector::{ExternalShadowDatabase, SchemaConnector, SchemaDialect, SingleTransactionMigration};
 pub use connector_host::{ConnectorHost, EmptyHost};
 pub use connector_params::ConnectorParams;
 pub use database_schema::DatabaseSchema;

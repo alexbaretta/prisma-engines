@@ -23,6 +23,9 @@ pub(crate) use mysql::{MysqlConnector, MysqlDialect};
 #[cfg(any(feature = "postgresql", feature = "cockroachdb"))]
 pub(crate) use postgres::{PostgresConnector, PostgresDialect};
 
+#[cfg(any(feature = "postgresql", feature = "cockroachdb"))]
+pub(crate) use postgres::single_transaction_script;
+
 #[cfg(feature = "sqlite")]
 pub(crate) use sqlite::{SqliteConnector, SqliteDialect};
 
@@ -160,6 +163,14 @@ pub(crate) trait SqlDialect: Send + Sync + 'static {
     ) -> BoxFuture<'_, ConnectorResult<Box<dyn SqlConnector>>>;
 }
 
+/// Prisma Lossless fork: a statement the database rejected during a
+/// single-transaction apply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StatementFailure {
+    pub(crate) database_error_code: String,
+    pub(crate) database_error: String,
+}
+
 pub(crate) trait SqlConnector: Send + Sync + Debug {
     fn dialect(&self) -> Box<dyn SqlDialect>;
 
@@ -172,6 +183,21 @@ pub(crate) trait SqlConnector: Send + Sync + Debug {
         migration_name: &'a str,
         script: &'a str,
     ) -> BoxFuture<'a, ConnectorResult<()>>;
+
+    /// Prisma Lossless fork: runs one statement of a single-transaction apply,
+    /// as is. `Ok(Err(_))` is a statement the database rejected. Only the
+    /// PostgreSQL connector supports it.
+    fn execute_prepared_statement<'a>(
+        &'a mut self,
+        statement: &'a str,
+    ) -> BoxFuture<'a, ConnectorResult<Result<(), StatementFailure>>> {
+        let _ = statement;
+        Box::pin(async {
+            Err(ConnectorError::from_msg(
+                "Single-transaction apply is supported only for PostgreSQL.".to_owned(),
+            ))
+        })
+    }
 
     fn check_database_version_compatibility(
         &self,

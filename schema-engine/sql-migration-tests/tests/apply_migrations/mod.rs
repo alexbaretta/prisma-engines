@@ -1,3 +1,5 @@
+mod single_transaction;
+
 use indoc::{formatdoc, indoc};
 use pretty_assertions::assert_eq;
 use sql_migration_tests::test_api::*;

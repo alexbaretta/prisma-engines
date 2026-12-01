@@ -307,6 +307,44 @@ pub struct UnexpectedNamespaceInExternalTables;
 )]
 pub struct ShadowDbSameAsMainDb;
 
+// Prisma Lossless fork: errors of single-transaction `applyMigrations`
+// (`migrate deploy --single-transaction`). The P39xx range is not used upstream.
+
+#[derive(Debug, Serialize, UserFacingError)]
+#[user_facing(
+    code = "P3901",
+    message = "Applying the pending migrations in a single transaction failed. The transaction was rolled back: nothing was applied, and no migration history row was written.\n\n{failure_location}\n\nDatabase error code: {database_error_code}\n\nDatabase error:\n{database_error}\n"
+)]
+pub struct SingleTransactionMigrationFailed {
+    /// Where the failure happened, e.g. the migration and statement, or the final commit.
+    pub failure_location: String,
+    pub database_error_code: String,
+    pub database_error: String,
+}
+
+#[derive(Debug, Serialize, UserFacingError)]
+#[user_facing(
+    code = "P3902",
+    message = "Migration `{migration_name}` cannot be applied in a single transaction: statement {statement_number} (`{statement}`) was refused because {reason}. Nothing was applied. Change the migration, or apply the migrations without single-transaction mode."
+)]
+pub struct SingleTransactionMigrationRefused {
+    pub migration_name: String,
+    /// 1-based position among the migration's non-empty statements.
+    pub statement_number: String,
+    /// The first line of the statement, possibly shortened.
+    pub statement: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, UserFacingError)]
+#[user_facing(
+    code = "P3903",
+    message = "Applying migrations in a single transaction is supported only for PostgreSQL, not for `{provider}`. Nothing was applied."
+)]
+pub struct SingleTransactionUnsupportedProvider {
+    pub provider: String,
+}
+
 #[derive(Debug, SimpleUserFacingError)]
 #[user_facing(code = "P4001", message = "The introspected database was empty.")]
 pub struct IntrospectionResultEmpty;
