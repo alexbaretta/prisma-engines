@@ -68,3 +68,6 @@ __pycache__
 
 # Performance profiles written by `samply record`
 profile.json.gz
+
+# Local scratch files, e.g. downloaded CI build artifacts
+/tmp/
