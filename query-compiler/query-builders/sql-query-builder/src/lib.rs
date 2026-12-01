@@ -175,7 +175,12 @@ impl<'a, V: Visitor<'a>> QueryBuilder for SqlQueryBuilder<'a, V> {
         partition_by: &[ScalarField],
     ) -> Result<Vec<DbQuery>, Box<dyn std::error::Error + Send + Sync>> {
         // Batches split the parents, never one parent's children, so each window stays complete.
-        let chunkable = Chunkable::from(&query_arguments);
+        // A top-level read (no parent link, feature C) has one window, so it is never split.
+        let chunkable = if partition_by.is_empty() {
+            Chunkable::No
+        } else {
+            Chunkable::from(&query_arguments)
+        };
         let max_chunk_size = self
             .context
             .max_bind_values()

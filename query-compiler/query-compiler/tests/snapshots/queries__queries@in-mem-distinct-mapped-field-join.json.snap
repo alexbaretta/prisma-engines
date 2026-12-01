@@ -4,17 +4,17 @@ expression: pretty
 input_file: query-compiler/query-compiler/tests/data/in-mem-distinct-mapped-field-join.json
 ---
 dataMap {
-    int: Int (int)
-    float: Float (float)
+    int: Int (db_int)
+    float: Float (db_float)
 }
-process {
-    .: {
-        distinct: (float)
-        pagination: {
-            skip: 20
-            take: 10
-        }
-    }
-} (query «SELECT "t0"."id", "t0"."db_int" AS "int", "t0"."db_float" AS "float"
-          FROM "public"."Item" AS "t0" ORDER BY "t0"."id" ASC»
-   params [])
+query «SELECT "__prisma_w"."id", "__prisma_w"."db_int", "__prisma_w"."db_float"
+       FROM (SELECT "__prisma_d".*, ROW_NUMBER() OVER(ORDER BY
+       "__prisma_d"."__prisma_o0" ASC) AS "__prisma_rn" FROM (SELECT DISTINCT ON
+       ("public"."Item"."db_float") "public"."Item"."id",
+       "public"."Item"."db_int", "public"."Item"."db_float",
+       "public"."Item"."id" AS "__prisma_o0" FROM "public"."Item" WHERE 1=1
+       ORDER BY "public"."Item"."db_float" ASC, "public"."Item"."id" ASC) AS
+       "__prisma_d") AS "__prisma_w" WHERE ("__prisma_w"."__prisma_rn" > $1 AND
+       "__prisma_w"."__prisma_rn" <= $2) ORDER BY "__prisma_w"."__prisma_rn"
+       ASC»
+params [const(BigInt(20)), const(BigInt(30))]

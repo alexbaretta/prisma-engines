@@ -1,0 +1,15 @@
+{
+  "modelName": "Post",
+  "action": "findMany",
+  "query": {
+    "arguments": {
+      "relationLoadStrategy": "join",
+      "distinct": ["userId"],
+      "orderBy": [{ "userId": "desc" }]
+    },
+    "selection": {
+      "id": true,
+      "title": true
+    }
+  }
+}

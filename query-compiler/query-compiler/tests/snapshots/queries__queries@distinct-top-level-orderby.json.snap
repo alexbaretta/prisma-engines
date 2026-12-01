@@ -1,0 +1,20 @@
+---
+source: query-compiler/query-compiler/tests/queries.rs
+expression: pretty
+input_file: query-compiler/query-compiler/tests/data/distinct-top-level-orderby.json
+---
+dataMap {
+    id: Int (id)
+    title: String (title)
+}
+query «SELECT "__prisma_w"."id", "__prisma_w"."title", "__prisma_w"."userId"
+       FROM (SELECT "__prisma_d".*, ROW_NUMBER() OVER(ORDER BY
+       "__prisma_d"."__prisma_o0" ASC, "__prisma_d"."id" ASC) AS "__prisma_rn"
+       FROM (SELECT DISTINCT ON ("public"."Post"."userId") "public"."Post"."id",
+       "public"."Post"."title", "public"."Post"."userId",
+       "public"."Post"."title" AS "__prisma_o0" FROM "public"."Post" WHERE 1=1
+       ORDER BY "public"."Post"."userId" ASC, "public"."Post"."title" ASC,
+       "public"."Post"."id" ASC) AS "__prisma_d") AS "__prisma_w" WHERE
+       ("__prisma_w"."__prisma_rn" > $1 AND "__prisma_w"."__prisma_rn" <= $2)
+       ORDER BY "__prisma_w"."__prisma_rn" ASC»
+params [const(BigInt(1)), const(BigInt(3))]

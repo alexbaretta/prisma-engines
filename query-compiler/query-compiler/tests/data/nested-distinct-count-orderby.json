@@ -1,0 +1,21 @@
+{
+  "modelName": "User",
+  "action": "findMany",
+  "query": {
+    "arguments": {},
+    "selection": {
+      "id": true,
+      "posts": {
+        "arguments": {
+          "distinct": ["title"],
+          "orderBy": [{ "categories": { "_count": "desc" } }],
+          "take": 2
+        },
+        "selection": {
+          "id": true,
+          "title": true
+        }
+      }
+    }
+  }
+}

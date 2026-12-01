@@ -5,28 +5,29 @@ input_file: query-compiler/query-compiler/tests/data/nested-distinct-pagination-
 ---
 dataMap {
     id: Int (id)
-    posts (from posts): {
+    posts (from @nested$posts): {
         id: Int (id)
         title: String (title)
     }
 }
-process {
-    posts: {
-        .: {
-            distinct: (title)
-            pagination: {
-                skip: 20
-                take: 10
-            }
-        }
-    }
-} (query «SELECT "t0"."id", "User_posts"."__prisma_data__" AS "posts" FROM
-          "public"."User" AS "t0" LEFT JOIN LATERAL (SELECT
-          COALESCE(JSONB_AGG("__prisma_data__"), '[]') AS "__prisma_data__" FROM
-          (SELECT "t3"."__prisma_data__" FROM (SELECT JSONB_BUILD_OBJECT('id',
-          "t2"."id", 'title', "t2"."title") AS "__prisma_data__", "t2"."id",
-          "t2"."title" FROM (SELECT "t1".* FROM "public"."Post" AS "t1" WHERE
-          "t0"."id" = "t1"."userId" /* root select */) AS "t2" /* inner select
-          */) AS "t3" ORDER BY "t3"."id" ASC /* middle select */) AS "t4" /*
-          outer select */) AS "User_posts" ON true»
-   params [])
+let @parent = query «SELECT "public"."User"."id" FROM "public"."User" WHERE 1=1
+                     OFFSET $1»
+              params [const(BigInt(0))]
+in let @parent$id = mapField id (get @parent)
+   in join (get @parent)
+      with (query «SELECT "__prisma_w"."id", "__prisma_w"."title",
+                   "__prisma_w"."userId" FROM (SELECT "__prisma_d".*,
+                   ROW_NUMBER() OVER(PARTITION BY "__prisma_d"."userId" ORDER BY
+                   "__prisma_d"."__prisma_o0" ASC) AS "__prisma_rn" FROM (SELECT
+                   DISTINCT ON ("public"."Post"."userId",
+                   "public"."Post"."title") "public"."Post"."id",
+                   "public"."Post"."title", "public"."Post"."userId",
+                   "public"."Post"."id" AS "__prisma_o0" FROM "public"."Post"
+                   WHERE "public"."Post"."userId" IN [$1,*] ORDER BY
+                   "public"."Post"."userId" ASC, "public"."Post"."title" ASC,
+                   "public"."Post"."id" ASC) AS "__prisma_d") AS "__prisma_w"
+                   WHERE ("__prisma_w"."__prisma_rn" > $2 AND
+                   "__prisma_w"."__prisma_rn" <= $3) ORDER BY
+                   "__prisma_w"."userId" ASC, "__prisma_w"."__prisma_rn" ASC»
+            params [var(@parent$id as Int), const(BigInt(20)),
+                    const(BigInt(30))]) on left.(id) = right.(userId) as @nested$posts

@@ -1,4 +1,8 @@
-use psl::{PreviewFeature, datamodel_connector::ConnectorCapability, has_capability};
+use psl::{
+    PreviewFeature,
+    datamodel_connector::{ConnectorCapability, Flavour},
+    has_capability,
+};
 
 use crate::*;
 
@@ -180,6 +184,21 @@ impl QueryArguments {
             RelationLoadStrategy::Query => self.can_distinct_in_db_with_queries(),
             RelationLoadStrategy::Join => self.can_distinct_in_db_with_joins(),
         }
+    }
+
+    /// Prisma Lossless fork (feature C): whether the `distinct` runs in SQL as a `DISTINCT ON` level
+    /// below a window (`sql_query_builder::per_parent`), at top level and nested, instead of in
+    /// memory or as a plain `DISTINCT ON`: on PostgreSQL, unless a distinct field's type has no
+    /// equality operator (`@db.Json`, `@db.Xml`), which only the in-memory step can compare.
+    pub fn distinct_by_window(&self) -> bool {
+        let Some(distinct) = &self.distinct else {
+            return false;
+        };
+
+        self.model().dm.schema.connector.flavour() == Flavour::Postgres
+            && distinct
+                .scalars()
+                .all(|sf| !sf.native_type().is_some_and(|nt| matches!(nt.name(), "Json" | "Xml")))
     }
 
     fn can_distinct_in_db_with_queries(&self) -> bool {

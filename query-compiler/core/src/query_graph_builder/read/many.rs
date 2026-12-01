@@ -38,7 +38,7 @@ fn find_many_with_options(
     let selected_fields = utils::merge_cursor_fields(selected_fields, &args.cursor);
 
     let relation_load_strategy =
-        get_relation_load_strategy(args.relation_load_strategy, args.cursor.as_ref(), &nested, query_schema)?;
+        get_relation_load_strategy(args.relation_load_strategy, Some(&args), &nested, query_schema)?;
 
     Ok(ReadQuery::ManyRecordsQuery(ManyRecordsQuery {
         name,

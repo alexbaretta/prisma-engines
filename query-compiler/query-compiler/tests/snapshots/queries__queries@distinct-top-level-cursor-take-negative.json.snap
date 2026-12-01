@@ -1,0 +1,39 @@
+---
+source: query-compiler/query-compiler/tests/queries.rs
+expression: pretty
+input_file: query-compiler/query-compiler/tests/data/distinct-top-level-cursor-take-negative.json
+---
+dataMap {
+    id: Int (id)
+    title: String (title)
+}
+query «SELECT "__prisma_w"."id", "__prisma_w"."title", "__prisma_w"."userId"
+       FROM (SELECT "__prisma_d".*, ROW_NUMBER() OVER(ORDER BY
+       "__prisma_d"."__prisma_o0" DESC, "__prisma_d"."id" DESC) AS "__prisma_rn"
+       FROM (SELECT DISTINCT ON ("public"."Post"."userId") "public"."Post"."id",
+       "public"."Post"."title", "public"."Post"."userId", "orderby_1"."email" AS
+       "__prisma_o0" FROM "public"."Post" LEFT JOIN "public"."User" AS
+       "orderby_1" ON ("orderby_1"."id") = ("public"."Post"."userId") WHERE
+       "orderby_1"."email" <= (SELECT "orderby_1"."email" FROM "public"."Post"
+       LEFT JOIN "public"."User" AS "orderby_1" ON ("orderby_1"."id") =
+       ("public"."Post"."userId") WHERE ("public"."Post"."id") = ($1)) ORDER BY
+       "public"."Post"."userId" ASC, "orderby_1"."email" DESC,
+       "public"."Post"."id" DESC) AS "__prisma_d") AS "__prisma_w" INNER JOIN
+       (SELECT "__prisma_cw"."__prisma_rn" FROM (SELECT "__prisma_d".*,
+       ROW_NUMBER() OVER(ORDER BY "__prisma_d"."__prisma_o0" DESC,
+       "__prisma_d"."id" DESC) AS "__prisma_rn" FROM (SELECT DISTINCT ON
+       ("public"."Post"."userId") "public"."Post"."id", "public"."Post"."title",
+       "public"."Post"."userId", "orderby_1"."email" AS "__prisma_o0" FROM
+       "public"."Post" LEFT JOIN "public"."User" AS "orderby_1" ON
+       ("orderby_1"."id") = ("public"."Post"."userId") WHERE "orderby_1"."email"
+       <= (SELECT "orderby_1"."email" FROM "public"."Post" LEFT JOIN
+       "public"."User" AS "orderby_1" ON ("orderby_1"."id") =
+       ("public"."Post"."userId") WHERE ("public"."Post"."id") = ($2)) ORDER BY
+       "public"."Post"."userId" ASC, "orderby_1"."email" DESC,
+       "public"."Post"."id" DESC) AS "__prisma_d") AS "__prisma_cw" WHERE
+       "__prisma_cw"."id" = $3) AS "__prisma_c" ON 1=1 WHERE
+       ("__prisma_w"."__prisma_rn" >= ("__prisma_c"."__prisma_rn" + $4) AND
+       "__prisma_w"."__prisma_rn" < ("__prisma_c"."__prisma_rn" + $5)) ORDER BY
+       "__prisma_w"."__prisma_rn" DESC»
+params [const(BigInt(5)), const(BigInt(5)), const(BigInt(5)), const(BigInt(0)),
+        const(BigInt(2))]

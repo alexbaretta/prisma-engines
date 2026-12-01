@@ -272,6 +272,7 @@ pub(crate) trait JoinSelectBuilder {
         let select = Select::from_table(table)
             .with_distinct(args, table_alias)
             .with_ordering(args, Some(table_alias.to_string()), ctx)
+            .with_tiebreak(&distinct_tiebreak(args), args.take.is_reversed(), table_alias)
             .with_filters(args.filter.clone(), Some(table_alias), ctx)
             .with_pagination(args, None)
             .add_traceparent(ctx.traceparent);
@@ -721,14 +722,51 @@ fn empty_json_array() -> serde_json::Value {
 }
 
 /// Prisma Lossless fork (feature B): the primary key fields a paginated nested read on PostgreSQL is
-/// ordered by last; none otherwise.
+/// ordered by last; none otherwise. With a native `DISTINCT ON` (feature C), see
+/// [`distinct_tiebreak`].
 fn pagination_tiebreak(args: &QueryArguments) -> Vec<ScalarFieldRef> {
     let paginated = args.take.is_some() || args.skip.is_some();
-    if paginated && connector_flavour(args) == Flavour::Postgres {
+    if native_distinct_on_postgres(args) {
+        distinct_tiebreak(args)
+    } else if paginated && connector_flavour(args) == Flavour::Postgres {
         crate::ordering::primary_key_tiebreak(args)
     } else {
         vec![]
     }
+}
+
+/// Prisma Lossless fork (feature C): the fields a native `DISTINCT ON` on PostgreSQL is ordered by
+/// after the query's own ordering, so the row kept per key is the first in that ordering with the
+/// primary key breaking ties: the distinct fields the ordering does not list (PostgreSQL requires
+/// every distinct field at the start of `ORDER BY`), then the primary key.
+fn distinct_tiebreak(args: &QueryArguments) -> Vec<ScalarFieldRef> {
+    if !native_distinct_on_postgres(args) {
+        return vec![];
+    }
+
+    let ordered_by: Vec<&str> = args
+        .order_by
+        .iter()
+        .filter_map(|o| match o {
+            OrderBy::Scalar(o) if o.path.is_empty() => Some(o.field.db_name()),
+            _ => None,
+        })
+        .collect();
+
+    args.distinct
+        .iter()
+        .flat_map(|distinct| distinct.scalars())
+        .filter(|sf| !ordered_by.contains(&sf.db_name()))
+        .cloned()
+        .chain(crate::ordering::primary_key_tiebreak(args))
+        .unique_by(|sf| sf.db_name().to_owned())
+        .collect()
+}
+
+fn native_distinct_on_postgres(args: &QueryArguments) -> bool {
+    args.distinct.is_some()
+        && args.can_distinct_in_db(RelationLoadStrategy::Join)
+        && connector_flavour(args) == Flavour::Postgres
 }
 
 fn connector_flavour(args: &QueryArguments) -> Flavour {

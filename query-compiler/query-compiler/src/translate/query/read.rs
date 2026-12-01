@@ -58,16 +58,32 @@ pub(crate) fn translate_read_query(query: ReadQuery, builder: &dyn QueryBuilder)
 
             let take = mrq.args.take;
 
-            let in_memory_ops =
-                in_memory_processing::extract_in_memory_ops(&mut mrq.args, mrq.relation_load_strategy, &mut mrq.nested);
+            // Prisma Lossless fork (feature C): on PostgreSQL a `distinct` and the pagination after it
+            // run in SQL, as one window without a parent link (see `sql_query_builder::per_parent`).
+            let distinct_by_window =
+                mrq.relation_load_strategy == RelationLoadStrategy::Query && mrq.args.distinct_by_window();
 
-            let expr = build_get_records(
-                builder,
-                &mrq.model,
-                mrq.args,
-                &selected_fields,
-                mrq.relation_load_strategy,
-            )?;
+            let in_memory_ops = if distinct_by_window {
+                InMemoryOps::default()
+            } else {
+                in_memory_processing::extract_in_memory_ops(&mut mrq.args, mrq.relation_load_strategy, &mut mrq.nested)
+            };
+
+            let expr = if distinct_by_window {
+                concat_queries(
+                    builder
+                        .build_get_records_per_parent(&mrq.model, mrq.args, &selected_fields, &[])
+                        .map_err(TranslateError::QueryBuildFailure)?,
+                )
+            } else {
+                build_get_records(
+                    builder,
+                    &mrq.model,
+                    mrq.args,
+                    &selected_fields,
+                    mrq.relation_load_strategy,
+                )?
+            };
 
             let expr = in_memory_ops.into_expression(expr);
 
@@ -244,8 +260,9 @@ fn build_read_related_records(
     let selected_fields = rrq.selected_fields.without_relations().into_virtuals_last();
 
     let is_many_to_many = rrq.parent_field.relation().is_many_to_many();
-    // Prisma Lossless fork (feature B): one-to-many children are paginated per parent in SQL.
-    let per_parent = !is_many_to_many && in_memory_processing::paginates_per_parent_in_db(&rrq.args, has_unique_parent);
+    // Prisma Lossless fork (features B and C): one-to-many children are paginated and de-duplicated
+    // per parent in SQL.
+    let per_parent = !is_many_to_many && in_memory_processing::reads_per_parent_in_db(&rrq.args, has_unique_parent);
 
     let mut in_memory_ops = if per_parent {
         InMemoryOps::default()

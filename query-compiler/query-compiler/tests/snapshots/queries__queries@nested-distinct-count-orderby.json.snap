@@ -1,0 +1,44 @@
+---
+source: query-compiler/query-compiler/tests/queries.rs
+expression: pretty
+input_file: query-compiler/query-compiler/tests/data/nested-distinct-count-orderby.json
+---
+dataMap {
+    id: Int (id)
+    posts (from @nested$posts): {
+        id: Int (id)
+        title: String (title)
+    }
+}
+let @parent = query «SELECT "public"."User"."id" FROM "public"."User" WHERE 1=1
+                     OFFSET $1»
+              params [const(BigInt(0))]
+in let @parent$id = mapField id (get @parent)
+   in join (get @parent)
+      with (query «SELECT "__prisma_w"."id", "__prisma_w"."title",
+                   "__prisma_w"."userId" FROM (SELECT "__prisma_d".*,
+                   ROW_NUMBER() OVER(PARTITION BY "__prisma_d"."userId" ORDER BY
+                   "__prisma_d"."__prisma_o0" DESC, "__prisma_d"."id" ASC) AS
+                   "__prisma_rn" FROM (SELECT DISTINCT ON
+                   ("public"."Post"."userId", "public"."Post"."title")
+                   "public"."Post"."id", "public"."Post"."title",
+                   "public"."Post"."userId",
+                   COALESCE("orderby_1_Category"."orderby_aggregator", $1) AS
+                   "__prisma_o0" FROM "public"."Post" LEFT JOIN (SELECT
+                   "public"."_CategoryToPost"."B",
+                   COUNT("public"."_CategoryToPost"."B") AS "orderby_aggregator"
+                   FROM "public"."Category" LEFT JOIN "public"."_CategoryToPost"
+                   ON ("public"."Category"."id" =
+                   "public"."_CategoryToPost"."A") WHERE 1=1 GROUP BY
+                   "public"."_CategoryToPost"."B") AS "orderby_1_Category" ON
+                   ("public"."Post"."id" = "orderby_1_Category"."B") WHERE
+                   "public"."Post"."userId" IN [$2,*] ORDER BY
+                   "public"."Post"."userId" ASC, "public"."Post"."title" ASC,
+                   COALESCE("orderby_1_Category"."orderby_aggregator", $3) DESC,
+                   "public"."Post"."id" ASC) AS "__prisma_d") AS "__prisma_w"
+                   WHERE ("__prisma_w"."__prisma_rn" > $4 AND
+                   "__prisma_w"."__prisma_rn" <= $5) ORDER BY
+                   "__prisma_w"."userId" ASC, "__prisma_w"."__prisma_rn" ASC»
+            params [const(Int(0)), var(@parent$id as Int), const(Int(0)),
+                    const(BigInt(0)),
+                    const(BigInt(2))]) on left.(id) = right.(userId) as @nested$posts

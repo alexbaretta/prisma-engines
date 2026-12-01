@@ -1,0 +1,16 @@
+{
+  "modelName": "Post",
+  "action": "findMany",
+  "query": {
+    "arguments": {
+      "distinct": ["userId"],
+      "orderBy": [{ "user": { "email": "asc" } }],
+      "cursor": { "id": 5 },
+      "take": -2
+    },
+    "selection": {
+      "id": true,
+      "title": true
+    }
+  }
+}

@@ -52,18 +52,20 @@ pub fn extract_in_memory_ops_for_nested_query(args: &mut QueryArguments, has_uni
         .build()
 }
 
-/// Prisma Lossless fork (feature B): whether a nested one-to-many read is paginated per parent in
-/// SQL (see `sql_query_builder::per_parent`) instead of in memory: on PostgreSQL, whenever
-/// `take`, `skip` or `cursor` would otherwise be applied in memory, unless a `distinct` (which
-/// comes first) is involved.
-pub fn paginates_per_parent_in_db(args: &QueryArguments, has_unique_parent: bool) -> bool {
+/// Prisma Lossless fork (features B and C): whether a nested one-to-many read is paginated and
+/// de-duplicated per parent in SQL (see `sql_query_builder::per_parent`) instead of in memory: on
+/// PostgreSQL, whenever `take`, `skip` or `cursor` would otherwise be applied in memory, and for
+/// every `distinct` the window supports (see `QueryArguments::distinct_by_window`). A `distinct`
+/// the window does not support keeps the whole read in memory, since it comes first.
+pub fn reads_per_parent_in_db(args: &QueryArguments, has_unique_parent: bool) -> bool {
+    if args.distinct.is_some() {
+        return args.distinct_by_window();
+    }
+
     let needs_pagination = args.take.is_some() || args.skip.is_some() || args.cursor.is_some();
     let would_paginate_in_memory = !has_unique_parent || args.requires_inmemory_processing(RelationLoadStrategy::Query);
 
-    needs_pagination
-        && would_paginate_in_memory
-        && args.distinct.is_none()
-        && args.model().dm.schema.connector.flavour() == Flavour::Postgres
+    needs_pagination && would_paginate_in_memory && args.model().dm.schema.connector.flavour() == Flavour::Postgres
 }
 
 fn extract_pagination(args: &mut QueryArguments) -> Pagination {
