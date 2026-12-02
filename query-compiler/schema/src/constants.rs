@@ -117,6 +117,10 @@ pub mod filters {
     pub const STRING_CONTAINS: &str = "string_contains";
     pub const STRING_STARTS_WITH: &str = "string_starts_with";
     pub const STRING_ENDS_WITH: &str = "string_ends_with";
+    // Prisma Lossless fork (H-2): PostgreSQL Json object containment and key existence.
+    pub const OBJECT_CONTAINS: &str = "object_contains";
+    pub const HAS_KEY: &str = "has_key";
+    pub const HAS_NO_KEY: &str = "has_no_key";
     pub const JSON_TYPE: &str = "json_type";
 }
 

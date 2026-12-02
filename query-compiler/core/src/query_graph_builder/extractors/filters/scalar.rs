@@ -363,6 +363,25 @@ impl<'a> ScalarFilterParser<'a> {
                 JsonTargetType::String,
             )]),
 
+            // Prisma Lossless fork (H-2): object containment and key existence (PostgreSQL). As for
+            // the other Json filters, negation reaches the SQL builder as a `Filter::Not` (uppercase
+            // `NOT`); `has_no_key` is `NOT has_key` on objects.
+            filters::OBJECT_CONTAINS => Ok(vec![field.json_contains(
+                self.as_condition_value(input, false)?,
+                json_path,
+                JsonTargetType::Object,
+            )]),
+            filters::HAS_KEY => Ok(vec![field.json_contains(
+                self.internal_as_condition_value(input, false, &TypeIdentifier::String)?,
+                json_path,
+                JsonTargetType::Key,
+            )]),
+            filters::HAS_NO_KEY => Ok(vec![Filter::not(vec![field.json_contains(
+                self.internal_as_condition_value(input, false, &TypeIdentifier::String)?,
+                json_path,
+                JsonTargetType::Key,
+            )])]),
+
             filters::ARRAY_CONTAINS => {
                 let filter = json_null_enum_filter(
                     coerce_json_null(self.as_condition_value(input, false)?),

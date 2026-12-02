@@ -545,6 +545,22 @@ fn json_filters(ctx: &'_ QuerySchema) -> impl Iterator<Item = InputField<'_>> {
         )
     }
 
+    // Prisma Lossless fork (H-2): object containment and key existence, PostgreSQL `jsonb` operators.
+    if ctx.connector.flavour() == psl::datamodel_connector::Flavour::Postgres {
+        base.push(
+            input_field(filters::OBJECT_CONTAINS, json_with_field_ref_input, None)
+                .optional()
+                .parameterizable(),
+        );
+        for key_filter in [filters::HAS_KEY, filters::HAS_NO_KEY] {
+            base.push(
+                input_field(key_filter, vec![InputType::string()], None)
+                    .optional()
+                    .parameterizable(),
+            );
+        }
+    }
+
     base.into_iter()
 }
 

@@ -1296,6 +1296,34 @@ fn convert_first_value<'a>(
     }
 }
 
+/// Prisma Lossless fork (H-2): `condition` restricted to targets that are JSON objects; for a
+/// reversed filter the caller negates `condition OR <target is not an object>`, so it matches objects
+/// only, as `array_contains` does for arrays.
+fn json_object_guard(
+    condition: Expression<'static>,
+    expr_json: Expression<'static>,
+    reverse: bool,
+) -> Expression<'static> {
+    if reverse {
+        condition.or(expr_json.json_type_not_equals(JsonType::Object)).into()
+    } else {
+        condition.and(expr_json.json_type_equals(JsonType::Object)).into()
+    }
+}
+
+/// Prisma Lossless fork (H-2): the key of `has_key`/`has_no_key` as a text value or placeholder.
+fn json_key(key: PrismaValue) -> Expression<'static> {
+    match key {
+        PrismaValue::String(key) => Value::text(key).into(),
+        PrismaValue::Placeholder(PrismaValuePlaceholder { name, .. }) => Value::opaque(
+            Placeholder::new(name),
+            crate::convert::type_identifier_to_opaque_type(&TypeIdentifier::String),
+        )
+        .into(),
+        other => unreachable!("the query schema accepts a string key, found {other:?}"),
+    }
+}
+
 fn convert_pv<'a>(field: &ScalarFieldRef, pv: PrismaValue, ctx: &Context<'_>) -> Expression<'a> {
     field.value(pv, ctx).into()
 }
@@ -1397,6 +1425,24 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
                     contains.and(expr_json.json_type_equals(JsonType::Array)).into()
                 }
             }
+            // Prisma Lossless fork (H-2): object_contains (value), `@>` on a JSON object
+            (ConditionValue::Value(value), JsonTargetType::Object) => {
+                let contains = expr_json.clone().json_array_contains(convert_pv(field, value, ctx));
+                json_object_guard(contains.into(), expr_json, reverse)
+            }
+            // object_contains (ref)
+            (ConditionValue::FieldRef(field_ref), JsonTargetType::Object) => {
+                let contains = expr_json.clone().json_array_contains(field_ref.aliased_col(alias, ctx));
+                json_object_guard(contains.into(), expr_json, reverse)
+            }
+            // has_key / has_no_key, `?` on a JSON object (never on array elements)
+            (ConditionValue::Value(key), JsonTargetType::Key) => {
+                let has_key: Expression<'static> = expr_json.clone().compare_raw("?", json_key(key)).into();
+                json_object_guard(has_key, expr_json, reverse)
+            }
+            (ConditionValue::FieldRef(_), JsonTargetType::Key) => {
+                unreachable!("the query schema offers has_key and has_no_key with values only")
+            }
             // string_contains (ref)
             (ConditionValue::FieldRef(field_ref), JsonTargetType::String) => {
                 let contains =
@@ -1449,6 +1495,9 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
         let (expr_json, expr_string) = self;
         match (value, target_type) {
             (ConditionValue::DbClock(_), _) => unreachable!("the query schema offers the clock only for comparisons"),
+            (_, JsonTargetType::Object | JsonTargetType::Key) => {
+                unreachable!("object containment and key filters have no starts_with or ends_with form")
+            }
             // string_starts_with (value)
             (ConditionValue::Value(value), JsonTargetType::String) => {
                 let starts_with = match query_mode {
@@ -1523,6 +1572,9 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
 
         match (value, target_type) {
             (ConditionValue::DbClock(_), _) => unreachable!("the query schema offers the clock only for comparisons"),
+            (_, JsonTargetType::Object | JsonTargetType::Key) => {
+                unreachable!("object containment and key filters have no starts_with or ends_with form")
+            }
             // string_ends_with (value)
             (ConditionValue::Value(value), JsonTargetType::String) => {
                 let ends_with = match query_mode {

@@ -5,6 +5,10 @@ use crate::{Filter, JsonCompare, ScalarFieldRef, ScalarFilter};
 pub enum JsonTargetType {
     String,
     Array,
+    /// Prisma Lossless fork (H-2): a JSON object; "contains" is object containment (`@>`).
+    Object,
+    /// Prisma Lossless fork (H-2): a JSON object's keys; "contains" is key existence (`?`).
+    Key,
 }
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]
