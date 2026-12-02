@@ -178,6 +178,12 @@ fn resolve_model_attributes(model_id: crate::ModelId, ctx: &mut Context<'_>) {
         ctx.validate_visited_arguments();
     }
 
+    // @@check (Prisma Lossless fork, H-1)
+    while ctx.visit_repeated_attr("check") {
+        model_check(&mut model_attributes, ctx);
+        ctx.validate_visited_arguments();
+    }
+
     // @@shardKey
     if ctx.visit_optional_single_attr("shardKey") {
         shard_key::model(&mut model_attributes, model_id, ctx);
@@ -607,6 +613,66 @@ fn model_unique(data: &mut ModelAttributes, model_id: crate::ModelId, ctx: &mut 
         .and_then(|value| coerce::boolean(value, ctx.diagnostics));
 
     data.ast_indexes.push((current_attribute_id.1, index_attribute));
+}
+
+/// Prisma Lossless fork (H-1): `@@check(raw("<expression>"), map: "<name>", notValid: true)`.
+fn model_check(data: &mut ModelAttributes, ctx: &mut Context<'_>) {
+    const SHAPE: &str = "The first argument of @@check must be a raw() function with the SQL boolean expression, e.g. `@@check(raw(\"amount > 0\"), map: \"Order_amount_check\")`.";
+    let span = ctx.current_attribute().span;
+    let check_error = |message: &str| DatamodelError::new_attribute_validation_error(message, "@@check", span);
+
+    // Visit every argument first, so a bad one does not also report the others as unknown.
+    let expression = ctx.visit_default_arg("expression");
+    let map = ctx.visit_optional_arg("map");
+    let not_valid = ctx
+        .visit_optional_arg("notValid")
+        .and_then(|value| coerce::boolean(value, ctx.diagnostics))
+        .unwrap_or(false);
+
+    let mapped_name = match map.and_then(|name| coerce::string(name, ctx.diagnostics)) {
+        Some("") => {
+            ctx.push_error(check_error("The `map` argument cannot be an empty string."));
+            None
+        }
+        Some(name) => Some(ctx.interner.intern(name)),
+        None if map.is_none() => {
+            ctx.push_error(check_error(
+                "The `map` argument is required on @@check: migrations address the constraint by its name.",
+            ));
+            None
+        }
+        None => None,
+    };
+
+    let expression = match expression {
+        Ok(expression) => expression,
+        Err(err) => {
+            ctx.push_error(err);
+            return;
+        }
+    };
+    let expression = match coerce::function(expression, ctx.diagnostics) {
+        Some(("raw", [argument])) => coerce::string(&argument.value, ctx.diagnostics),
+        Some(_) => {
+            ctx.push_error(check_error(SHAPE));
+            None
+        }
+        None => None,
+    };
+    let Some(expression) = expression else { return };
+    if expression.trim().is_empty() {
+        ctx.push_error(check_error("The @@check expression cannot be empty."));
+        return;
+    }
+
+    data.checks.push((
+        ctx.current_attribute_id().1,
+        crate::types::CheckAttribute {
+            expression: expression.to_owned(),
+            mapped_name,
+            not_valid,
+        },
+    ));
 }
 
 /// Parse the `where` argument for partial indexes.

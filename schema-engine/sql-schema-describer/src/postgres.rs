@@ -150,6 +150,8 @@ pub struct PostgresSchemaExt {
     pub constraint_options: HashMap<Constraint, BitFlags<ConstraintOption>>,
     pub table_options: Vec<BTreeMap<String, String>>,
     pub exclude_constraints: Vec<(TableId, String)>,
+    /// Prisma Lossless fork (H-1): the tables' `CHECK` constraints.
+    pub check_constraints: Vec<CheckConstraint>,
     /// Prisma Lossless fork (H-8): unique indexes created `NULLS NOT DISTINCT`.
     pub nulls_not_distinct_indexes: Vec<IndexId>,
     /// The schema's sequences.
@@ -158,7 +160,31 @@ pub struct PostgresSchemaExt {
     extensions: Vec<DatabaseExtension>,
 }
 
+/// Prisma Lossless fork (H-1): the comment that marks a `CHECK` constraint as managed by `@@check`.
+/// The rest of the comment is the expression as written in the schema.
+pub const MANAGED_CHECK_COMMENT_PREFIX: &str = "prisma:check ";
+
+/// Prisma Lossless fork (H-1): a `CHECK` constraint on a table.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CheckConstraint {
+    pub table_id: TableId,
+    pub name: String,
+    /// The `@@check` expression of a managed constraint (from its marker comment, or from the
+    /// schema); `None` for a constraint Prisma does not manage.
+    pub managed_expression: Option<String>,
+    /// `false` for a constraint added `NOT VALID` and not validated since.
+    pub validated: bool,
+}
+
 impl PostgresSchemaExt {
+    /// Prisma Lossless fork (H-1): the `CHECK` constraints of a table, with their positions.
+    pub fn table_check_constraints(&self, table_id: TableId) -> impl Iterator<Item = (usize, &CheckConstraint)> {
+        self.check_constraints
+            .iter()
+            .enumerate()
+            .filter(move |(_, check)| check.table_id == table_id)
+    }
+
     #[track_caller]
     pub fn index_algorithm(&self, index_id: IndexId) -> SqlIndexAlgorithm {
         match self.indexes.binary_search_by_key(&index_id, |(id, _)| *id) {
@@ -1191,9 +1217,16 @@ impl<'a> SqlSchemaDescriber<'a> {
         pg_ext: &mut PostgresSchemaExt,
     ) -> DescriberResult<()> {
         let namespaces = &sql_schema.namespaces;
-        let sql = include_str!("postgres/constraints_query.sql");
+        let (check_is_validated, check_comment) = if self.circumstances.contains(Circumstances::Cockroach) {
+            ("true", "NULL::text")
+        } else {
+            ("constr.convalidated", "obj_description(constr.oid, 'pg_constraint')")
+        };
+        let sql = include_str!("postgres/constraints_query.sql")
+            .replace("{check_is_validated}", check_is_validated)
+            .replace("{check_comment}", check_comment);
 
-        let rows = self.conn.query_raw(sql, &[Value::array(namespaces)]).await?;
+        let rows = self.conn.query_raw(&sql, &[Value::array(namespaces)]).await?;
 
         for row in rows {
             let namespace = row.get_expect_string("namespace");
@@ -1208,6 +1241,15 @@ impl<'a> SqlSchemaDescriber<'a> {
 
             match constraint_type {
                 'c' => {
+                    let managed_expression = row
+                        .get_string("constraint_comment")
+                        .and_then(|comment| comment.strip_prefix(MANAGED_CHECK_COMMENT_PREFIX).map(str::to_owned));
+                    pg_ext.check_constraints.push(CheckConstraint {
+                        table_id,
+                        name: constraint_name.clone(),
+                        managed_expression,
+                        validated: row.get_bool("is_validated").unwrap_or(true),
+                    });
                     sql_schema.check_constraints.push((table_id, constraint_name));
                 }
                 'x' => {

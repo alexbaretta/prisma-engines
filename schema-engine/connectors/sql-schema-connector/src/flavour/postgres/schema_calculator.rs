@@ -121,6 +121,19 @@ impl SqlSchemaCalculatorFlavour for PostgresSchemaCalculatorFlavour {
         for model in db.walk_models() {
             let table_id = context.model_id_to_table_id[&model.id];
 
+            // Prisma Lossless fork (H-1): @@check constraints, all managed.
+            for check in model.checks() {
+                postgres_ext.check_constraints.push(sql::postgres::CheckConstraint {
+                    table_id,
+                    name: check
+                        .mapped_name()
+                        .expect("@@check without a name passed validation")
+                        .to_owned(),
+                    managed_expression: Some(check.expression().to_owned()),
+                    validated: !check.not_valid(),
+                });
+            }
+
             // Add index algorithms and opclasses.
             for index in model.indexes() {
                 let sql_index = context

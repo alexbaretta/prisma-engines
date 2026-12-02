@@ -5,7 +5,9 @@ SELECT
 	constr.contype AS constraint_type,
 	pg_get_constraintdef(constr.oid) AS constraint_definition,
 	constr.condeferrable AS is_deferrable,
-	constr.condeferred AS is_deferred
+	constr.condeferred AS is_deferred,
+	{check_is_validated} AS is_validated,
+	{check_comment} AS constraint_comment
 FROM pg_constraint constr
 JOIN pg_class AS tableinfo
 	ON tableinfo.oid = constr.conrelid

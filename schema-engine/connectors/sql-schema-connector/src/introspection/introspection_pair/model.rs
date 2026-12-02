@@ -61,14 +61,34 @@ impl<'a> ModelPair<'a> {
         self.next.has_row_level_security()
     }
 
-    /// Whether the model has check constraints.
+    /// Whether the model has check constraints Prisma does not manage.
     pub(crate) fn adds_check_constraints(self) -> bool {
-        self.previous.is_none() && self.next.has_check_constraints()
+        self.previous.is_none() && self.check_constraints().next().is_some()
     }
 
-    /// The names of check constraints for this model.
+    /// The names of the check constraints for this model that Prisma does not manage (managed
+    /// ones are rendered as `@@check`).
     pub(crate) fn check_constraints(self) -> impl Iterator<Item = &'a str> {
-        self.next.check_constraints()
+        let managed: Vec<&'a str> = self.managed_checks().map(|check| check.name.as_str()).collect();
+        self.next
+            .check_constraints()
+            .filter(move |name| !managed.contains(name))
+    }
+
+    /// Prisma Lossless fork (H-1): the check constraints created from `@@check`, recognized by
+    /// their marker comment.
+    pub(crate) fn managed_checks(self) -> impl Iterator<Item = &'a sql::postgres::CheckConstraint> {
+        let checks = if self.context.sql_family().is_postgres() && !self.context.is_cockroach() {
+            let ext: &'a PostgresSchemaExt = self.context.sql_schema.downcast_connector_data();
+            Some(
+                ext.table_check_constraints(self.next.id)
+                    .map(|(_, check)| check)
+                    .filter(|check| check.managed_expression.is_some()),
+            )
+        } else {
+            None
+        };
+        checks.into_iter().flatten()
     }
 
     /// Whether the model has exclusion constraints.

@@ -1,5 +1,6 @@
 mod advisory_locking;
 mod basic;
+mod check_constraints;
 mod cockroachdb;
 mod db_execute;
 mod defaults;

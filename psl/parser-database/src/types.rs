@@ -394,6 +394,19 @@ pub(crate) struct ModelAttributes {
     pub(crate) schema: Option<(StringId, ast::Span)>,
     /// @(@)shardKey
     pub(crate) shard_key: Option<ShardKeyAttribute>,
+    /// Prisma Lossless fork (H-1): @@check
+    pub(crate) checks: Vec<(ast::AttributeId, CheckAttribute)>,
+}
+
+/// Prisma Lossless fork (H-1): `@@check(raw("<expression>"), map: "<name>", notValid: true)`.
+#[derive(Debug)]
+pub(crate) struct CheckAttribute {
+    /// The SQL boolean expression, as written in `raw()`.
+    pub(crate) expression: String,
+    /// The constraint name (`map`), required.
+    pub(crate) mapped_name: Option<StringId>,
+    /// `NOT VALID`: existing rows are not checked when the constraint is added.
+    pub(crate) not_valid: bool,
 }
 
 /// A type of index as defined by the `type: ...` argument on an index attribute.

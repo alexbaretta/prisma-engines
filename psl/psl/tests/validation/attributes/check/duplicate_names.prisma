@@ -1,0 +1,19 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model Order {
+  id     Int    @id
+  amount Int
+  limit  Int
+  status String
+
+  @@check(raw("amount > 0"), map: "c")
+  @@check(raw("amount < 10"), map: "c")
+}
+// [1;91merror[0m: [1mError parsing attribute "@@check": The check constraint name `c` is used more than once on the model.[0m
+//   [1;94m-->[0m  [4mschema.prisma:12[0m
+// [1;94m   | [0m
+// [1;94m11 | [0m  @@check(raw("amount > 0"), map: "c")
+// [1;94m12 | [0m  [1;91m@@check(raw("amount < 10"), map: "c")[0m
+// [1;94m   | [0m

@@ -65,6 +65,20 @@ impl SqlMigration {
             let idx = idx as u32;
             match step {
                 SqlMigrationStep::AlterSequence(_, _) => (),
+                SqlMigrationStep::DropCheckConstraint(check) => {
+                    drift_items.insert((
+                        DriftType::ChangedTable,
+                        self.schemas().previous.walk(check.table_id).name(),
+                        idx,
+                    ));
+                }
+                SqlMigrationStep::AddCheckConstraint(check) | SqlMigrationStep::ValidateCheckConstraint(check) => {
+                    drift_items.insert((
+                        DriftType::ChangedTable,
+                        self.schemas().next.walk(check.table_id).name(),
+                        idx,
+                    ));
+                }
                 SqlMigrationStep::CreateSchema(_) => {
                     drift_items.insert((DriftType::AddedSchema, "", idx));
                 }
@@ -234,6 +248,21 @@ impl SqlMigration {
 
             match &self.steps[*step_idx as usize] {
                 SqlMigrationStep::AlterSequence(_, _) => {}
+                SqlMigrationStep::DropCheckConstraint(check) => {
+                    out.push_str("  [-] Removed check constraint `");
+                    out.push_str(&check.walk(self.schemas().previous).name);
+                    out.push_str("`\n");
+                }
+                SqlMigrationStep::AddCheckConstraint(check) => {
+                    out.push_str("  [+] Added check constraint `");
+                    out.push_str(&check.walk(self.schemas().next).name);
+                    out.push_str("`\n");
+                }
+                SqlMigrationStep::ValidateCheckConstraint(check) => {
+                    out.push_str("  [*] Validated check constraint `");
+                    out.push_str(&check.walk(self.schemas().next).name);
+                    out.push_str("`\n");
+                }
                 SqlMigrationStep::DropView(_) => {}
                 SqlMigrationStep::DropUserDefinedType(_) => {}
                 SqlMigrationStep::CreateEnum(enum_id) => {
@@ -459,6 +488,9 @@ fn render_column_changes(columns: MigrationPair<TableColumnWalker<'_>>, changes:
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum SqlMigrationStep {
     CreateSchema(sql_schema_describer::NamespaceId),
+    // Prisma Lossless fork (H-1). Order matters: managed CHECK constraints are dropped before any
+    // other change, so column drops and type changes never meet a constraint that is going away.
+    DropCheckConstraint(CheckConstraintRef),
     DropExtension(DropExtension),
     CreateExtension(CreateExtension),
     AlterExtension(AlterExtension),
@@ -513,6 +545,27 @@ pub(crate) enum SqlMigrationStep {
     RedefineIndex {
         index: MigrationPair<IndexId>,
     },
+    // Prisma Lossless fork (H-1). Order matters: CHECK constraints are added after every table,
+    // column, index and foreign key change, so they see the final columns.
+    AddCheckConstraint(CheckConstraintRef),
+    ValidateCheckConstraint(CheckConstraintRef),
+}
+
+/// Prisma Lossless fork (H-1): a `CHECK` constraint of the Postgres schema extension, by its
+/// position in `PostgresSchemaExt::check_constraints` (of the previous schema for a drop, of the
+/// next schema for an add or a validation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct CheckConstraintRef {
+    pub table_id: TableId,
+    pub index: usize,
+}
+
+impl CheckConstraintRef {
+    /// The constraint in `schema` (the previous schema for a drop, the next one otherwise).
+    pub(crate) fn walk(self, schema: &SqlSchema) -> &sql_schema_describer::postgres::CheckConstraint {
+        let ext: &sql_schema_describer::postgres::PostgresSchemaExt = schema.downcast_connector_data();
+        &ext.check_constraints[self.index]
+    }
 }
 
 impl SqlMigrationStep {
@@ -540,6 +593,9 @@ impl SqlMigrationStep {
             SqlMigrationStep::CreateExtension(_) => "CreateExtension",
             SqlMigrationStep::AlterExtension(_) => "AlterExtension",
             SqlMigrationStep::DropExtension(_) => "DropExtension",
+            SqlMigrationStep::DropCheckConstraint(_) => "DropCheckConstraint",
+            SqlMigrationStep::AddCheckConstraint(_) => "AddCheckConstraint",
+            SqlMigrationStep::ValidateCheckConstraint(_) => "ValidateCheckConstraint",
         }
     }
 }

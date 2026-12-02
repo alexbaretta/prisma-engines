@@ -69,6 +69,14 @@ fn render_model(model: ModelPair<'_>, sql_family: SqlFamily) -> renderer::Model<
         rendered.documentation(docs);
     }
 
+    for check in model.managed_checks() {
+        rendered.push_check(
+            check.managed_expression.as_deref().unwrap_or_default(),
+            check.name.as_str(),
+            !check.validated,
+        );
+    }
+
     if model.adds_check_constraints() {
         let docs = "This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.";
 

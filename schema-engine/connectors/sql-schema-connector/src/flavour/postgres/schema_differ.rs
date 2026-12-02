@@ -5,8 +5,8 @@ use crate::{
     flavour::postgres::Circumstances,
     migration_pair::MigrationPair,
     sql_migration::{
-        AlterEnum, AlterExtension, CreateExtension, DropExtension, ExtensionChange, SequenceChange, SequenceChanges,
-        SqlMigrationStep,
+        AlterEnum, AlterExtension, CheckConstraintRef, CreateExtension, DropExtension, ExtensionChange, SequenceChange,
+        SequenceChanges, SqlMigrationStep, TableChange,
     },
     sql_schema_differ::{SqlSchemaDifferFlavour, column::ColumnTypeChange, differ_database::DifferDatabase},
 };
@@ -115,6 +115,97 @@ impl SqlSchemaDifferFlavour for PostgresSchemaDifferFlavour {
         for enm in db.dropped_enums() {
             steps.push(SqlMigrationStep::DropEnum(enm.id))
         }
+    }
+
+    /// Prisma Lossless fork (H-1). Managed checks (a `prisma:check` comment in the database, every
+    /// `@@check` in the schema) are compared by name and by the expression as written in the
+    /// schema, never by PostgreSQL's rewritten definition. Unmanaged checks are left alone unless
+    /// the schema declares one by name, which recreates it as managed. A table that drops or
+    /// recreates a column gets its managed checks dropped first and added again after.
+    fn push_check_constraint_steps(&self, steps: &mut Vec<SqlMigrationStep>, db: &DifferDatabase<'_>) {
+        if self.is_cockroachdb() {
+            return;
+        }
+
+        let exts: MigrationPair<&PostgresSchemaExt> = db
+            .schemas
+            .map(|schema| schema.describer_schema.downcast_connector_data());
+
+        // New tables: add every check (dropped tables take their constraints with them).
+        for table in db.created_tables() {
+            for (index, _) in exts.next.table_check_constraints(table.id) {
+                steps.push(SqlMigrationStep::AddCheckConstraint(CheckConstraintRef {
+                    table_id: table.id,
+                    index,
+                }));
+            }
+        }
+
+        let mut new_steps = Vec::new();
+
+        for tables in db.table_pairs() {
+            let table_ids = tables.tables.map(|table| table.id);
+            let drops_columns = steps.iter().any(|step| match step {
+                SqlMigrationStep::AlterTable(alter_table) => {
+                    alter_table.table_ids == table_ids
+                        && alter_table.changes.iter().any(|change| {
+                            matches!(
+                                change,
+                                TableChange::DropColumn { .. } | TableChange::DropAndRecreateColumn { .. }
+                            )
+                        })
+                }
+                _ => false,
+            });
+
+            let previous: Vec<_> = exts.previous.table_check_constraints(table_ids.previous).collect();
+            let drop = |index| {
+                SqlMigrationStep::DropCheckConstraint(CheckConstraintRef {
+                    table_id: table_ids.previous,
+                    index,
+                })
+            };
+
+            for (next_index, next) in exts.next.table_check_constraints(table_ids.next) {
+                let add = SqlMigrationStep::AddCheckConstraint(CheckConstraintRef {
+                    table_id: table_ids.next,
+                    index: next_index,
+                });
+
+                match previous.iter().find(|(_, previous)| previous.name == next.name) {
+                    None => new_steps.push(add),
+                    Some((previous_index, previous))
+                        if drops_columns || previous.managed_expression != next.managed_expression =>
+                    {
+                        new_steps.push(drop(*previous_index));
+                        new_steps.push(add);
+                    }
+                    // `notValid` removed from the schema: validate. A validated constraint already
+                    // satisfies `notValid: true`.
+                    Some((_, previous)) if next.validated && !previous.validated => {
+                        new_steps.push(SqlMigrationStep::ValidateCheckConstraint(CheckConstraintRef {
+                            table_id: table_ids.next,
+                            index: next_index,
+                        }));
+                    }
+                    Some(_) => (),
+                }
+            }
+
+            // Managed checks no longer in the schema.
+            for (previous_index, previous) in &previous {
+                let still_declared = exts
+                    .next
+                    .table_check_constraints(table_ids.next)
+                    .any(|(_, next)| next.name == previous.name);
+
+                if previous.managed_expression.is_some() && !still_declared {
+                    new_steps.push(drop(*previous_index));
+                }
+            }
+        }
+
+        steps.extend(new_steps);
     }
 
     fn push_alter_sequence_steps(&self, steps: &mut Vec<SqlMigrationStep>, db: &DifferDatabase<'_>) {

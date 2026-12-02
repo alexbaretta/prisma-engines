@@ -439,6 +439,52 @@ impl SqlRenderer for PostgresRenderer {
         )
     }
 
+    fn render_drop_check_constraint(&self, table: TableWalker<'_>, name: &str) -> Vec<String> {
+        vec![format!(
+            "ALTER TABLE {table} DROP CONSTRAINT {name}",
+            table = QuotedWithPrefix::pg_from_table_walker(table),
+            name = Quoted::postgres_ident(name),
+        )]
+    }
+
+    fn render_add_check_constraint(
+        &self,
+        table: TableWalker<'_>,
+        check: &sql_schema_describer::postgres::CheckConstraint,
+    ) -> Vec<String> {
+        let expression = check
+            .managed_expression
+            .as_deref()
+            .expect("only managed CHECK constraints (from @@check) are added");
+        let table = QuotedWithPrefix::pg_from_table_walker(table);
+        let name = Quoted::postgres_ident(&check.name);
+        let comment = format!(
+            "{}{expression}",
+            sql_schema_describer::postgres::MANAGED_CHECK_COMMENT_PREFIX
+        );
+
+        vec![
+            format!(
+                "ALTER TABLE {table} ADD CONSTRAINT {name} CHECK ({expression}){not_valid}",
+                not_valid = if check.validated { "" } else { " NOT VALID" },
+            ),
+            // A standard string literal: quotes doubled (backslashes are literal with
+            // standard_conforming_strings, PostgreSQL's default).
+            format!(
+                "COMMENT ON CONSTRAINT {name} ON {table} IS '{comment}'",
+                comment = comment.replace('\'', "''"),
+            ),
+        ]
+    }
+
+    fn render_validate_check_constraint(&self, table: TableWalker<'_>, name: &str) -> Vec<String> {
+        vec![format!(
+            "ALTER TABLE {table} VALIDATE CONSTRAINT {name}",
+            table = QuotedWithPrefix::pg_from_table_walker(table),
+            name = Quoted::postgres_ident(name),
+        )]
+    }
+
     fn render_drop_index(&self, namespace: Option<&str>, index: IndexWalker<'_>) -> String {
         ddl::DropIndex {
             index_name: PostgresIdentifier::new(namespace, index.name()),

@@ -40,6 +40,7 @@ pub(crate) fn calculate_steps(
 
     flavour.push_enum_steps(&mut steps, &db);
     flavour.push_alter_sequence_steps(&mut steps, &db);
+    flavour.push_check_constraint_steps(&mut steps, &db);
 
     sort_migration_steps(&mut steps, &db);
 

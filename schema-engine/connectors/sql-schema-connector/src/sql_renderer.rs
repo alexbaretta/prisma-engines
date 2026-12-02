@@ -119,6 +119,26 @@ pub(crate) trait SqlRenderer: Send + Sync {
         unreachable!("render_alter_extension")
     }
 
+    /// Prisma Lossless fork (H-1): `ALTER TABLE ... DROP CONSTRAINT` of a managed `CHECK`. Only the
+    /// Postgres differ produces check constraint steps.
+    fn render_drop_check_constraint(&self, _table: TableWalker<'_>, _name: &str) -> Vec<String> {
+        unreachable!("CHECK constraint steps are produced only for PostgreSQL")
+    }
+
+    /// Prisma Lossless fork (H-1): add a managed `CHECK` constraint and its marker comment.
+    fn render_add_check_constraint(
+        &self,
+        _table: TableWalker<'_>,
+        _check: &sql::postgres::CheckConstraint,
+    ) -> Vec<String> {
+        unreachable!("CHECK constraint steps are produced only for PostgreSQL")
+    }
+
+    /// Prisma Lossless fork (H-1): `ALTER TABLE ... VALIDATE CONSTRAINT`.
+    fn render_validate_check_constraint(&self, _table: TableWalker<'_>, _name: &str) -> Vec<String> {
+        unreachable!("CHECK constraint steps are produced only for PostgreSQL")
+    }
+
     fn render_drop_extension(&self, _drop: &DropExtension, _schema: &SqlSchema) -> Vec<String> {
         unreachable!("render_drop_extension")
     }

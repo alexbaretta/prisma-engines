@@ -1,0 +1,13 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model Order {
+  id     Int    @id
+  amount Int
+  limit  Int
+  status String
+
+  @@check(raw("amount > 0 AND amount <= \"limit\""), map: "Order_amount_check")
+  @@check(raw("status IN ('open', 'closed')"), map: "Order_status_check", notValid: true)
+}

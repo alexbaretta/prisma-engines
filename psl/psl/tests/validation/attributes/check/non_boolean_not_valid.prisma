@@ -1,0 +1,18 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model Order {
+  id     Int    @id
+  amount Int
+  limit  Int
+  status String
+
+  @@check(raw("amount > 0"), map: "c", notValid: "yes")
+}
+// [1;91merror[0m: [1mExpected a boolean value, but received string value `"yes"`.[0m
+//   [1;94m-->[0m  [4mschema.prisma:11[0m
+// [1;94m   | [0m
+// [1;94m10 | [0m
+// [1;94m11 | [0m  @@check(raw("amount > 0"), map: "c", notValid: [1;91m"yes"[0m)
+// [1;94m   | [0m

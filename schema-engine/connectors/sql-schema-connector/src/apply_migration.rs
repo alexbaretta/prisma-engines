@@ -133,6 +133,16 @@ fn render_raw_sql(
         SqlMigrationStep::AlterSequence(sequence_ids, changes) => {
             renderer.render_alter_sequence(*sequence_ids, *changes, schemas)
         }
+        SqlMigrationStep::DropCheckConstraint(check) => renderer.render_drop_check_constraint(
+            schemas.previous.walk(check.table_id),
+            &check.walk(schemas.previous).name,
+        ),
+        SqlMigrationStep::AddCheckConstraint(check) => {
+            renderer.render_add_check_constraint(schemas.next.walk(check.table_id), check.walk(schemas.next))
+        }
+        SqlMigrationStep::ValidateCheckConstraint(check) => {
+            renderer.render_validate_check_constraint(schemas.next.walk(check.table_id), &check.walk(schemas.next).name)
+        }
         SqlMigrationStep::AlterPrimaryKey(table_id) => renderer.render_alter_primary_key(schemas.walk(*table_id)),
         SqlMigrationStep::AlterEnum(alter_enum) => renderer.render_alter_enum(alter_enum, schemas),
         SqlMigrationStep::RedefineTables(redefine_tables) => renderer.render_redefine_tables(redefine_tables, schemas),

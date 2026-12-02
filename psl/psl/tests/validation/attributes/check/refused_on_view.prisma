@@ -1,0 +1,20 @@
+generator client {
+  provider        = "prisma-client"
+  previewFeatures = ["views"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+view V {
+  amount Int @unique
+
+  @@check(raw("amount > 0"), map: "c")
+}
+// [1;91merror[0m: [1mError parsing attribute "@@check": @@check is not supported on views: a view has no table constraints.[0m
+//   [1;94m-->[0m  [4mschema.prisma:13[0m
+// [1;94m   | [0m
+// [1;94m12 | [0m
+// [1;94m13 | [0m  [1;91m@@check(raw("amount > 0"), map: "c")[0m
+// [1;94m   | [0m

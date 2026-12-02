@@ -1,0 +1,18 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model Order {
+  id     Int    @id
+  amount Int
+  limit  Int
+  status String
+
+  @@check(raw("amount > 0"))
+}
+// [1;91merror[0m: [1mError parsing attribute "@@check": The `map` argument is required on @@check: migrations address the constraint by its name.[0m
+//   [1;94m-->[0m  [4mschema.prisma:11[0m
+// [1;94m   | [0m
+// [1;94m10 | [0m
+// [1;94m11 | [0m  [1;91m@@check(raw("amount > 0"))[0m
+// [1;94m   | [0m

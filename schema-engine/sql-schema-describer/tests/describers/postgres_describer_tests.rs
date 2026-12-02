@@ -1040,6 +1040,7 @@ fn all_postgres_column_types_must_work(api: TestApi) {
                 {},
             ],
             exclude_constraints: [],
+            check_constraints: [],
             nulls_not_distinct_indexes: [],
             sequences: [
                 Sequence {
@@ -1218,6 +1219,7 @@ fn postgres_sequences_must_work(api: TestApi) {
             constraint_options: {},
             table_options: [],
             exclude_constraints: [],
+            check_constraints: [],
             nulls_not_distinct_indexes: [],
             sequences: [
                 Sequence {
@@ -1825,6 +1827,7 @@ fn extensions_are_described_correctly(api: TestApi) {
             constraint_options: {},
             table_options: [],
             exclude_constraints: [],
+            check_constraints: [],
             nulls_not_distinct_indexes: [],
             sequences: [],
             extensions: [

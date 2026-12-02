@@ -184,6 +184,22 @@ impl<'db> ModelWalker<'db> {
             })
     }
 
+    /// Prisma Lossless fork (H-1): the model's `@@check` constraints, in schema order.
+    pub fn checks(self) -> impl Iterator<Item = CheckWalker<'db>> {
+        let model_id = self.id;
+        let db = self.db;
+
+        self.attributes()
+            .checks
+            .iter()
+            .map(move |(attribute_id, attribute)| CheckWalker {
+                model_id,
+                attribute_id: *attribute_id,
+                db,
+                attribute,
+            })
+    }
+
     /// All (concrete) relation fields of the model.
     pub fn relation_fields(self) -> impl Iterator<Item = RelationFieldWalker<'db>> + Clone + 'db {
         let model_id = self.id;
@@ -287,5 +303,41 @@ impl<'db> ModelWalker<'db> {
     /// ```
     pub fn schema_name(self) -> Option<&'db str> {
         self.schema().map(|(name, _)| name)
+    }
+}
+
+/// Prisma Lossless fork (H-1): a `@@check(raw("<expression>"), map: "<name>")` on a model.
+#[derive(Copy, Clone)]
+pub struct CheckWalker<'db> {
+    model_id: crate::ModelId,
+    attribute_id: ast::AttributeId,
+    db: &'db crate::ParserDatabase,
+    attribute: &'db crate::types::CheckAttribute,
+}
+
+impl<'db> CheckWalker<'db> {
+    /// The SQL boolean expression, as written in `raw()`.
+    pub fn expression(self) -> &'db str {
+        &self.attribute.expression
+    }
+
+    /// The constraint name (`map`). `None` only in a schema with validation errors.
+    pub fn mapped_name(self) -> Option<&'db str> {
+        self.attribute.mapped_name.map(|id| &self.db[id])
+    }
+
+    /// `NOT VALID`: existing rows are not checked when the constraint is added.
+    pub fn not_valid(self) -> bool {
+        self.attribute.not_valid
+    }
+
+    /// The `@@check` attribute in the schema.
+    pub fn ast_attribute(self) -> &'db ast::Attribute {
+        &self.db.asts[(self.model_id.0, self.attribute_id)]
+    }
+
+    /// The model the check is defined on.
+    pub fn model(self) -> ModelWalker<'db> {
+        self.db.walk(self.model_id)
     }
 }

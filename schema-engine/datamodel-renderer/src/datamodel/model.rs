@@ -3,7 +3,7 @@ mod relation;
 pub use relation::Relation;
 
 use super::{IdDefinition, IndexDefinition, attributes::BlockAttribute, field::Field};
-use crate::value::{Constant, Documentation, Function};
+use crate::value::{Constant, Documentation, Function, Text, Value};
 use std::{borrow::Cow, fmt};
 
 #[derive(Debug, Clone, Copy)]
@@ -32,6 +32,8 @@ pub struct Model<'a> {
     map: Option<BlockAttribute<'a>>,
     fields: Vec<Field<'a>>,
     indexes: Vec<IndexDefinition<'a>>,
+    /// Prisma Lossless fork (H-1): `@@check` attributes.
+    checks: Vec<BlockAttribute<'a>>,
     schema: Option<BlockAttribute<'a>>,
 }
 
@@ -56,6 +58,7 @@ impl<'a> Model<'a> {
             schema: None,
             fields: Vec::new(),
             indexes: Vec::new(),
+            checks: Vec::new(),
         }
     }
 
@@ -190,6 +193,26 @@ impl<'a> Model<'a> {
     pub fn push_index(&mut self, index: IndexDefinition<'a>) {
         self.indexes.push(index);
     }
+
+    /// Prisma Lossless fork (H-1): a check constraint.
+    ///
+    /// ```ignore
+    /// @@check(raw("amount > 0"), map: "Order_amount_check", notValid: true)
+    /// ```
+    pub fn push_check(&mut self, expression: impl Into<Cow<'a, str>>, map: impl Into<Cow<'a, str>>, not_valid: bool) {
+        let mut raw = Function::new("raw");
+        raw.push_param(expression.into());
+
+        let mut check = Function::new("check");
+        check.push_param(Value::Function(raw));
+        check.push_param(("map", Text::new(map)));
+
+        if not_valid {
+            check.push_param(("notValid", Constant::new_no_validate(true)));
+        }
+
+        self.checks.push(BlockAttribute(check));
+    }
 }
 
 impl fmt::Display for Model<'_> {
@@ -214,6 +237,10 @@ impl fmt::Display for Model<'_> {
 
         for index in self.indexes.iter() {
             writeln!(f, "{comment}{index}")?;
+        }
+
+        for check in self.checks.iter() {
+            writeln!(f, "{comment}{check}")?;
         }
 
         if let Some(ref map) = self.map {

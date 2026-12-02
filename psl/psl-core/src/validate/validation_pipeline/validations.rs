@@ -1,4 +1,5 @@
 mod autoincrement;
+mod checks;
 mod composite_types;
 mod constraint_namespace;
 mod database_name;
@@ -49,6 +50,7 @@ pub(super) fn validate(ctx: &mut Context<'_>) {
     models::database_name_clashes(ctx);
 
     for model in ctx.db.walk_models().chain(ctx.db.walk_views()) {
+        checks::validate(model, ctx);
         if model.ast_model().is_view() {
             // view-specific validations
             views::view_definition_without_preview_flag(model, ctx);

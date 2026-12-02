@@ -1,0 +1,18 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model Order {
+  id     Int    @id
+  amount Int
+  limit  Int
+  status String
+
+  @@check("amount > 0", map: "c")
+}
+// [1;91merror[0m: [1mExpected a function value, but received string value `"amount > 0"`.[0m
+//   [1;94m-->[0m  [4mschema.prisma:11[0m
+// [1;94m   | [0m
+// [1;94m10 | [0m
+// [1;94m11 | [0m  @@check([1;91m"amount > 0"[0m, map: "c")
+// [1;94m   | [0m
