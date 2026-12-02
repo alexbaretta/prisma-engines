@@ -195,8 +195,16 @@ impl QueryArguments {
             return false;
         };
 
-        self.model().dm.schema.connector.flavour() == Flavour::Postgres
-            && distinct
+        self.model().dm.schema.connector.flavour() == Flavour::Postgres && self.distinct_fields_comparable(distinct)
+    }
+
+    /// Prisma Lossless fork (features C and G): whether the database can compare the distinct
+    /// fields, as `DISTINCT ON` does: PostgreSQL has no equality operator for `json` and `xml`
+    /// (`@db.Json`, `@db.Xml`), so a `DISTINCT ON` over them fails ("could not identify an equality
+    /// operator"); only the in-memory step can de-duplicate them.
+    fn distinct_fields_comparable(&self, distinct: &FieldSelection) -> bool {
+        self.model().dm.schema.connector.flavour() != Flavour::Postgres
+            || distinct
                 .scalars()
                 .all(|sf| !sf.native_type().is_some_and(|nt| matches!(nt.name(), "Json" | "Xml")))
     }
@@ -210,7 +218,13 @@ impl QueryArguments {
             .preview_features()
             .contains(PreviewFeature::NativeDistinct);
 
-        has_distinct_feature && self.connector_supports_distinct_on() && self.order_by.is_empty()
+        has_distinct_feature
+            && self.connector_supports_distinct_on()
+            && self.order_by.is_empty()
+            && self
+                .distinct
+                .as_ref()
+                .is_none_or(|d| self.distinct_fields_comparable(d))
     }
 
     // TODO: separation between `can_distinct_in_db` and `can_distinct_in_db_with_joins` shouldn't
@@ -218,6 +232,10 @@ impl QueryArguments {
     fn can_distinct_in_db_with_joins(&self) -> bool {
         self.connector_supports_distinct_on()
             && native_distinct_compatible_with_order_by(self.distinct.as_ref(), &self.order_by)
+            && self
+                .distinct
+                .as_ref()
+                .is_none_or(|d| self.distinct_fields_comparable(d))
     }
 
     fn connector_supports_distinct_on(&self) -> bool {

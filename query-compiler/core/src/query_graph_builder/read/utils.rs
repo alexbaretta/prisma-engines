@@ -269,6 +269,19 @@ pub(crate) fn get_relation_load_strategy(
     match query_schema.join_strategy_support() {
         // Connector and database version supports the `Join` strategy...
         JoinStrategySupport::Yes => match requested_strategy {
+            // Prisma Lossless fork (feature G): with `strictRelationLoadStrategy`, an explicit `join`
+            // is one SQL statement without an in-memory step, or an error before any statement.
+            Some(RelationLoadStrategy::Join) if query_schema.strict_relation_load_strategy() => {
+                match strict_join_blocker(args, nested_queries) {
+                    Some(reason) => Err(QueryGraphBuilderError::InputError(format!(
+                        "`relationLoadStrategy: 'join'` cannot run as one SQL statement: {reason}. \
+                         `strictRelationLoadStrategy` is set in the client generator block, so the query \
+                         does not fall back to the `query` strategy; change the query or leave \
+                         `relationLoadStrategy` unset for it."
+                    ))),
+                    None => Ok(RelationLoadStrategy::Join),
+                }
+            }
             // But incoming query cannot be resolved with joins.
             _ if !query_can_be_resolved_with_joins(args, nested_queries) => {
                 // So we fallback to the `Query` one.
@@ -327,6 +340,54 @@ fn nested_distinct_needs_queries(nested_queries: &[ReadQuery]) -> bool {
         }
         _ => false,
     })
+}
+
+/// Prisma Lossless fork (feature G): why a query cannot run under the join strategy as one SQL
+/// statement without an in-memory step, if it cannot: a `cursor` anywhere (the join strategy falls
+/// back to the query strategy), or a `distinct` the join strategy cannot run as `DISTINCT ON` (it
+/// falls back, or keeps the step in memory). The reversal for a negative `take` is allowed: it adds
+/// no statement and transfers no extra row.
+fn strict_join_blocker(args: Option<&QueryArguments>, nested_queries: &[ReadQuery]) -> Option<String> {
+    args.and_then(|args| args_join_blocker(args, None))
+        .or_else(|| nested_join_blocker(nested_queries, &[]))
+}
+
+fn nested_join_blocker(nested_queries: &[ReadQuery], path: &[&str]) -> Option<String> {
+    nested_queries.iter().find_map(|q| match q {
+        ReadQuery::RelatedRecordsQuery(q) => {
+            let path = path.iter().copied().chain([q.parent_field.name()]).collect::<Vec<_>>();
+            let many_to_many = q.parent_field.relation().is_many_to_many();
+            args_join_blocker(&q.args, Some((&path.join("."), many_to_many)))
+                .or_else(|| nested_join_blocker(&q.nested, &path))
+        }
+        _ => None,
+    })
+}
+
+/// `relation`: the relation path of a nested read and whether it is many-to-many; `None` at the
+/// top level.
+fn args_join_blocker(args: &QueryArguments, relation: Option<(&str, bool)>) -> Option<String> {
+    let place = relation.map_or_else(|| "on the query".to_owned(), |(path, _)| format!("on `{path}`"));
+
+    if args.cursor.is_some() {
+        return Some(format!("a `cursor` {place} needs the `query` strategy"));
+    }
+
+    if args.requires_inmemory_distinct(RelationLoadStrategy::Join) {
+        let postgres = args.model().dm.schema.connector.flavour() == psl::datamodel_connector::Flavour::Postgres;
+        let why = if !postgres {
+            "the database has no `DISTINCT ON`"
+        } else if relation.is_some_and(|(_, many_to_many)| many_to_many) {
+            "a many-to-many relation is never de-duplicated in SQL"
+        } else if !args.distinct_by_window() {
+            "a `@db.Json` or `@db.Xml` field cannot be compared in SQL"
+        } else {
+            "`orderBy` does not start with the `distinct` fields"
+        };
+        return Some(format!("the `distinct` {place} cannot be a `DISTINCT ON` ({why})"));
+    }
+
+    None
 }
 
 pub(crate) fn extract_selected_fields(
