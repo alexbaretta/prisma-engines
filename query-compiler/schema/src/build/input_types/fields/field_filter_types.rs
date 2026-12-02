@@ -552,7 +552,7 @@ fn json_filters(ctx: &'_ QuerySchema) -> impl Iterator<Item = InputField<'_>> {
                 .optional()
                 .parameterizable(),
         );
-        for key_filter in [filters::HAS_KEY, filters::HAS_NO_KEY] {
+        for key_filter in [filters::HAS_KEY, filters::HAS_NO_KEY, filters::ARRAY_ELEMENT_CONTAINS] {
             base.push(
                 input_field(key_filter, vec![InputType::string()], None)
                     .optional()

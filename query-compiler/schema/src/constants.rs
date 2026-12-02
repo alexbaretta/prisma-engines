@@ -121,6 +121,8 @@ pub mod filters {
     pub const OBJECT_CONTAINS: &str = "object_contains";
     pub const HAS_KEY: &str = "has_key";
     pub const HAS_NO_KEY: &str = "has_no_key";
+    // Prisma Lossless fork (H-6): substring match over JSON array elements (PostgreSQL).
+    pub const ARRAY_ELEMENT_CONTAINS: &str = "array_element_contains";
     pub const JSON_TYPE: &str = "json_type";
 }
 

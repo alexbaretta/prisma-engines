@@ -9,6 +9,9 @@ pub enum JsonTargetType {
     Object,
     /// Prisma Lossless fork (H-2): a JSON object's keys; "contains" is key existence (`?`).
     Key,
+    /// Prisma Lossless fork (H-6): the text of a JSON array's elements; "contains" is a substring
+    /// match on any element.
+    ArrayElement,
 }
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]

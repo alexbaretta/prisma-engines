@@ -376,6 +376,11 @@ impl<'a> ScalarFilterParser<'a> {
                 json_path,
                 JsonTargetType::Key,
             )]),
+            filters::ARRAY_ELEMENT_CONTAINS => Ok(vec![field.json_contains(
+                self.internal_as_condition_value(input, false, &TypeIdentifier::String)?,
+                json_path,
+                JsonTargetType::ArrayElement,
+            )]),
             filters::HAS_NO_KEY => Ok(vec![Filter::not(vec![field.json_contains(
                 self.internal_as_condition_value(input, false, &TypeIdentifier::String)?,
                 json_path,

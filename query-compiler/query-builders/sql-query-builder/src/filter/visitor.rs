@@ -1440,8 +1440,25 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
                 let has_key: Expression<'static> = expr_json.clone().compare_raw("?", json_key(key)).into();
                 json_object_guard(has_key, expr_json, reverse)
             }
-            (ConditionValue::FieldRef(_), JsonTargetType::Key) => {
-                unreachable!("the query schema offers has_key and has_no_key with values only")
+            (ConditionValue::FieldRef(_), JsonTargetType::Key | JsonTargetType::ArrayElement) => {
+                unreachable!("the query schema offers the key and array element filters with values only")
+            }
+            // Prisma Lossless fork (H-6): array_element_contains, a substring of an array element's text
+            (ConditionValue::Value(value), JsonTargetType::ArrayElement) => {
+                let matches = json_array_elements_like(
+                    expr_json.clone(),
+                    like_contains_pattern(value),
+                    query_mode == QueryMode::Insensitive,
+                );
+                if reverse {
+                    ConditionTree::single(matches)
+                        .or(expr_json.json_type_not_equals(JsonType::Array))
+                        .into()
+                } else {
+                    ConditionTree::single(matches)
+                        .and(expr_json.json_type_equals(JsonType::Array))
+                        .into()
+                }
             }
             // string_contains (ref)
             (ConditionValue::FieldRef(field_ref), JsonTargetType::String) => {
@@ -1495,7 +1512,7 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
         let (expr_json, expr_string) = self;
         match (value, target_type) {
             (ConditionValue::DbClock(_), _) => unreachable!("the query schema offers the clock only for comparisons"),
-            (_, JsonTargetType::Object | JsonTargetType::Key) => {
+            (_, JsonTargetType::Object | JsonTargetType::Key | JsonTargetType::ArrayElement) => {
                 unreachable!("object containment and key filters have no starts_with or ends_with form")
             }
             // string_starts_with (value)
@@ -1572,7 +1589,7 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
 
         match (value, target_type) {
             (ConditionValue::DbClock(_), _) => unreachable!("the query schema offers the clock only for comparisons"),
-            (_, JsonTargetType::Object | JsonTargetType::Key) => {
+            (_, JsonTargetType::Object | JsonTargetType::Key | JsonTargetType::ArrayElement) => {
                 unreachable!("object containment and key filters have no starts_with or ends_with form")
             }
             // string_ends_with (value)

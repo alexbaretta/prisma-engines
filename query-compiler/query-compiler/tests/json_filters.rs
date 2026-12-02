@@ -107,3 +107,33 @@ fn the_filters_are_postgresql_only() {
     let err = compile("sqlite", json!({ "meta": { "has_key": "k" } })).unwrap_err();
     assert!(err.contains("has_key"), "{err}");
 }
+
+#[test]
+fn array_element_contains_matches_element_text() {
+    let sql = compile("postgresql", json!({ "meta": { "array_element_contains": "ab" } })).unwrap();
+    assert!(
+        sql.contains(r#"(EXISTS (SELECT 1 FROM jsonb_array_elements_text("Doc"."meta") AS "__prisma_e"("v") WHERE "__prisma_e"."v" LIKE $1) AND JSONB_TYPEOF("Doc"."meta") = $2)"#),
+        "{sql}"
+    );
+    assert!(sql.contains(r#"const(String("%ab%"))"#), "{sql}");
+    assert!(sql.contains(r#"const(String("array"))"#), "{sql}");
+
+    let sql = compile(
+        "postgresql",
+        json!({ "meta": { "path": ["tags"], "array_element_contains": "AB", "mode": "insensitive" } }),
+    )
+    .unwrap();
+    assert!(
+        sql.contains(r##"jsonb_array_elements_text(("Doc"."meta"#>ARRAY[$1]::text[])::jsonb)"##),
+        "{sql}"
+    );
+    assert!(sql.contains("ILIKE"), "{sql}");
+
+    let sql = compile(
+        "postgresql",
+        json!({ "NOT": { "meta": { "array_element_contains": "ab" } } }),
+    )
+    .unwrap();
+    assert!(sql.contains("NOT"), "{sql}");
+    assert!(sql.contains(r#"JSONB_TYPEOF("Doc"."meta") != $2"#), "{sql}");
+}

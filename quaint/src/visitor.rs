@@ -125,6 +125,14 @@ pub trait Visitor<'a> {
     /// A walk through an `INSERT` statement
     fn visit_insert(&mut self, insert: Insert<'a>) -> Result;
 
+    /// Prisma Lossless fork (H-6): a substring match over JSON array elements, PostgreSQL only.
+    fn visit_json_array_elements_like(&mut self, _like: JsonArrayElementsLike<'a>) -> Result {
+        Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+            "Matching JSON array elements is supported only on PostgreSQL.".into(),
+        ))
+        .build())
+    }
+
     /// Prisma Lossless fork (feature A): the database server's clock. Only PostgreSQL renders it
     /// (the query compiler refuses it on other connectors before building SQL); reaching another
     /// visitor is a bug, reported instead of rendering SQL with other semantics.
@@ -1291,6 +1299,8 @@ pub trait Visitor<'a> {
             }
             // Prisma Lossless fork (feature A): rendered by the PostgreSQL visitor only.
             FunctionType::DbClock(clock) => self.visit_db_clock(clock)?,
+            // Prisma Lossless fork (H-6): rendered by the PostgreSQL visitor only.
+            FunctionType::JsonArrayElementsLike(like) => self.visit_json_array_elements_like(like)?,
             FunctionType::TimestamptzCast(cast) => {
                 self.surround_with("(", ")", |s| s.visit_expression(*cast.expr))?;
                 self.write("::timestamptz")?;

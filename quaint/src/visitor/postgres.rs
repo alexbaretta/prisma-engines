@@ -161,6 +161,19 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         Ok(())
     }
 
+    fn visit_json_array_elements_like(&mut self, like: JsonArrayElementsLike<'a>) -> visitor::Result {
+        let mut exprs = like.exprs.into_iter();
+        let (Some(array), Some(pattern)) = (exprs.next(), exprs.next()) else {
+            unreachable!("json_array_elements_like takes an array and a pattern")
+        };
+        self.write("EXISTS (SELECT 1 FROM jsonb_array_elements_text(")?;
+        self.visit_expression(array)?;
+        self.write(r#") AS "__prisma_e"("v") WHERE "__prisma_e"."v" "#)?;
+        self.write(if like.insensitive { "ILIKE " } else { "LIKE " })?;
+        self.visit_expression(pattern)?;
+        self.write(")")
+    }
+
     fn visit_parameterized_row(
         &mut self,
         value: Value<'a>,
