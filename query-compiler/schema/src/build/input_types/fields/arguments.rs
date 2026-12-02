@@ -172,6 +172,7 @@ pub(crate) fn group_by_arguments(ctx: &QuerySchema, model: Model) -> Vec<InputFi
     let field_enum_type = InputType::Enum(model_field_enum(&model));
     let filter_object = InputType::object(filter_objects::scalar_filter_object_type(ctx, model.clone(), true));
     let truncate = group_by_truncate_argument(ctx, &model);
+    let unnest = group_by_unnest_argument(&model, ctx);
 
     let mut arguments = vec![
         where_argument(ctx, &model),
@@ -186,7 +187,35 @@ pub(crate) fn group_by_arguments(ctx: &QuerySchema, model: Model) -> Vec<InputFi
         skip_argument(&model),
     ];
     arguments.extend(truncate);
+    arguments.extend(unnest);
     arguments
+}
+
+/// Prisma Lossless fork (H-7): `unnest: { <Json field>: true }` on PostgreSQL, for models with
+/// non-list `Json` fields.
+fn group_by_unnest_argument<'a>(model: &Model, ctx: &'a QuerySchema) -> Option<InputField<'a>> {
+    if ctx.connector.flavour() != psl::datamodel_connector::Flavour::Postgres {
+        return None;
+    }
+    let json_fields: Vec<_> = model
+        .fields()
+        .scalar()
+        .filter(|field| field.type_identifier() == query_structure::TypeIdentifier::Json && !field.is_list())
+        .collect();
+    if json_fields.is_empty() {
+        return None;
+    }
+
+    let mut input_object =
+        init_input_object_type(Identifier::new_prisma(format!("{}GroupByUnnestInput", model.name())));
+    input_object.set_fields(move || {
+        json_fields
+            .iter()
+            .map(|field| simple_input_field(field.name().to_owned(), InputType::boolean(), None).optional())
+            .collect()
+    });
+
+    Some(input_field(args::UNNEST, vec![InputType::object(input_object)], None).optional())
 }
 
 /// Prisma Lossless fork (H-3): `truncate: { <DateTime field>: 'day' | ... }` on PostgreSQL, for models

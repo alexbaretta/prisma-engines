@@ -19,6 +19,8 @@ pub mod args {
     pub const BY: &str = "by";
     // Prisma Lossless fork (H-3): `groupBy` over truncated `DateTime` fields.
     pub const TRUNCATE: &str = "truncate";
+    /// Prisma Lossless fork (H-7).
+    pub const UNNEST: &str = "unnest";
     pub const HAVING: &str = "having";
 
     pub const DISTINCT: &str = "distinct";

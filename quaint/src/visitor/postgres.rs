@@ -167,6 +167,15 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         self.write(if trunc.utc { ", 'UTC')" } else { ")" })
     }
 
+    fn visit_json_array_elements(&mut self, elements: JsonArrayElements<'a>) -> visitor::Result {
+        // jsonb_array_elements fails on a non-array: scan NULL (no elements) instead.
+        self.write("jsonb_array_elements(CASE WHEN JSONB_TYPEOF(")?;
+        self.visit_expression((*elements.expr).clone())?;
+        self.write(") = 'array' THEN ")?;
+        self.visit_expression(*elements.expr)?;
+        self.write(" END)")
+    }
+
     fn visit_json_array_elements_like(&mut self, like: JsonArrayElementsLike<'a>) -> visitor::Result {
         let mut exprs = like.exprs.into_iter();
         let (Some(array), Some(pattern)) = (exprs.next(), exprs.next()) else {

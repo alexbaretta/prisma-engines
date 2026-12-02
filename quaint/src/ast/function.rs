@@ -6,6 +6,7 @@ mod count;
 mod date_trunc;
 mod db_clock;
 mod json_array_agg;
+mod json_array_elements;
 mod json_array_elements_like;
 mod json_build_obj;
 mod json_extract;
@@ -31,6 +32,7 @@ pub use count::*;
 pub use date_trunc::*;
 pub use db_clock::*;
 pub use json_array_agg::*;
+pub use json_array_elements::*;
 pub use json_array_elements_like::*;
 pub use json_build_obj::*;
 pub use json_extract::*;
@@ -108,6 +110,8 @@ pub(crate) enum FunctionType<'a> {
     JsonArrayElementsLike(JsonArrayElementsLike<'a>),
     /// Prisma Lossless fork (H-3).
     DateTrunc(DateTrunc<'a>),
+    /// Prisma Lossless fork (H-7).
+    JsonArrayElements(JsonArrayElements<'a>),
 }
 
 impl<'a> FunctionType<'a> {
@@ -134,6 +138,7 @@ impl<'a> FunctionType<'a> {
             Self::TimestamptzCast(f) => slice::from_ref(&f.expr),
             Self::JsonArrayElementsLike(f) => &f.exprs,
             Self::DateTrunc(f) => slice::from_ref(&f.expr),
+            Self::JsonArrayElements(f) => slice::from_ref(&f.expr),
             Self::RowToJson(_)
             | Self::RowNumber(_)
             | Self::Average(_)
@@ -178,7 +183,8 @@ impl<'a> FunctionType<'a> {
             | Self::DbClock(_)
             | Self::TimestamptzCast(_)
             | Self::JsonArrayElementsLike(_)
-            | Self::DateTrunc(_) => return None,
+            | Self::DateTrunc(_)
+            | Self::JsonArrayElements(_) => return None,
         };
         Some(name)
     }

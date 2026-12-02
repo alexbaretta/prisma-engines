@@ -42,3 +42,12 @@ impl DateTruncUnit {
         Self::ALL.into_iter().find(|candidate| candidate.as_str() == unit)
     }
 }
+
+/// Prisma Lossless fork: how a `by` field of a `groupBy` is grouped, when not by its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GroupByTransform {
+    /// H-3 (`truncate`): by the bucket `date_trunc(unit, column)`.
+    Truncate(DateTruncUnit),
+    /// H-7 (`unnest`): by each element of the JSON array.
+    Unnest,
+}

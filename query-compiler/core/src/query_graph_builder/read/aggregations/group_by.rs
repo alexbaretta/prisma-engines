@@ -1,6 +1,8 @@
 use super::*;
 use crate::{AggregateRecordsQuery, ArgumentListLookup, ParsedInputValue, ReadQuery, query_document::ParsedField};
-use query_structure::{DateTruncUnit, Filter, Model, OrderBy, PrismaValue, ScalarFieldRef};
+use query_structure::{
+    DateTruncUnit, Filter, GroupByTransform, Model, OrderBy, PrismaValue, ScalarFieldRef, TypeIdentifier,
+};
 use schema::constants::args;
 use std::convert::TryInto;
 
@@ -15,10 +17,13 @@ pub(crate) fn group_by(mut field: ParsedField<'_>, model: Model) -> QueryGraphBu
         Some(having_arg) => Some(extract_filter(having_arg.value.try_into()?, &model)?),
         None => None,
     };
-    let truncate = match field.arguments.lookup(args::TRUNCATE) {
+    let mut group_keys = match field.arguments.lookup(args::TRUNCATE) {
         Some(truncate_arg) => extract_truncation(truncate_arg.value, &model)?,
         None => vec![],
     };
+    if let Some(unnest_arg) = field.arguments.lookup(args::UNNEST) {
+        group_keys.extend(extract_unnest(unnest_arg.value, &model)?);
+    }
 
     let args = extractors::extract_query_args(field.arguments, &model)?;
     let nested_fields = field.nested_fields.unwrap().fields;
@@ -32,7 +37,7 @@ pub(crate) fn group_by(mut field: ParsedField<'_>, model: Model) -> QueryGraphBu
     verify_selections(&selectors, &group_by)
         .and_then(|_| verify_orderings(&args.order_by, &group_by))
         .and_then(|_| verify_having(having.as_ref(), &selectors))
-        .and_then(|_| verify_truncation(&truncate, &group_by, having.as_ref()))?;
+        .and_then(|_| verify_group_keys(&group_keys, &group_by, having.as_ref()))?;
 
     Ok(ReadQuery::AggregateRecordsQuery(AggregateRecordsQuery {
         name,
@@ -43,7 +48,7 @@ pub(crate) fn group_by(mut field: ParsedField<'_>, model: Model) -> QueryGraphBu
         selectors,
         group_by,
         having,
-        truncate,
+        group_keys,
     }))
 }
 
@@ -51,7 +56,7 @@ pub(crate) fn group_by(mut field: ParsedField<'_>, model: Model) -> QueryGraphBu
 fn extract_truncation(
     value: ParsedInputValue<'_>,
     model: &Model,
-) -> QueryGraphBuilderResult<Vec<(ScalarFieldRef, DateTruncUnit)>> {
+) -> QueryGraphBuilderResult<Vec<(ScalarFieldRef, GroupByTransform)>> {
     let map: crate::ParsedInputMap<'_> = value.try_into()?;
     map.into_iter()
         .map(|(name, value)| {
@@ -63,29 +68,64 @@ fn extract_truncation(
                 _ => None,
             }
             .ok_or_else(|| QueryGraphBuilderError::InputError(format!("`truncate`: invalid unit for `{name}`")))?;
-            Ok((field, unit))
+            Ok((field, GroupByTransform::Truncate(unit)))
         })
         .collect()
 }
 
-/// Prisma Lossless fork (H-3): every truncated field is grouped by, and `having` does not filter
-/// one (it would compare the raw column, which is not grouped).
-fn verify_truncation(
-    truncate: &[(ScalarFieldRef, DateTruncUnit)],
+/// Prisma Lossless fork (H-7): the `unnest` argument, `{ <Json field>: true }`. At most one field
+/// (each unnested field multiplies the rows).
+fn extract_unnest(
+    value: ParsedInputValue<'_>,
+    model: &Model,
+) -> QueryGraphBuilderResult<Vec<(ScalarFieldRef, GroupByTransform)>> {
+    let map: crate::ParsedInputMap<'_> = value.try_into()?;
+    let mut fields = Vec::new();
+    for (name, value) in map {
+        let field = model.fields().find_from_scalar(&name).map_err(|_| {
+            QueryGraphBuilderError::InputError(format!("`unnest`: `{name}` is not a field of the model"))
+        })?;
+        if field.type_identifier() != TypeIdentifier::Json || field.is_list() {
+            return Err(QueryGraphBuilderError::InputError(format!(
+                "`unnest`: `{name}` is not a Json field."
+            )));
+        }
+        if matches!(value.try_into()?, PrismaValue::Boolean(true)) {
+            fields.push((field, GroupByTransform::Unnest));
+        }
+    }
+    if fields.len() > 1 {
+        return Err(QueryGraphBuilderError::InputError(
+            "`unnest` takes at most one field.".to_owned(),
+        ));
+    }
+    Ok(fields)
+}
+
+/// Prisma Lossless fork (H-3, H-7): every transformed (truncated or unnested) field is grouped by,
+/// and `having` does not filter one (it would compare the raw column, which is not grouped).
+fn verify_group_keys(
+    group_keys: &[(ScalarFieldRef, GroupByTransform)],
     group_by: &[ScalarFieldRef],
     having: Option<&Filter>,
 ) -> QueryGraphBuilderResult<()> {
-    if let Some((field, _)) = truncate.iter().find(|(field, _)| !group_by.contains(field)) {
+    let argument = |transform: &GroupByTransform| match transform {
+        GroupByTransform::Truncate(_) => ("truncate", "truncated"),
+        GroupByTransform::Unnest => ("unnest", "unnested"),
+    };
+    if let Some((field, transform)) = group_keys.iter().find(|(field, _)| !group_by.contains(field)) {
         return Err(QueryGraphBuilderError::InputError(format!(
-            "`truncate` names `{}`, which is not in the by-arguments of the query.",
+            "`{}` names `{}`, which is not in the by-arguments of the query.",
+            argument(transform).0,
             field.name()
         )));
     }
     let filtered = having.map(plain_scalar_fields).unwrap_or_default();
-    if let Some((field, _)) = truncate.iter().find(|(field, _)| filtered.contains(&field)) {
+    if let Some((field, transform)) = group_keys.iter().find(|(field, _)| filtered.contains(&field)) {
         return Err(QueryGraphBuilderError::InputError(format!(
-            "`having` cannot filter `{}`, which is truncated; filter it in `where` instead.",
-            field.name()
+            "`having` cannot filter `{}`, which is {}; filter it in `where` instead.",
+            field.name(),
+            argument(transform).1
         )));
     }
     Ok(())

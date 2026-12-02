@@ -31,7 +31,7 @@ pub use self::{default_value::*, native_type_instance::*, zipper::*};
 pub use aggregate_selection::*;
 pub use composite_type::*;
 pub use convert::convert;
-pub use date_trunc::DateTruncUnit;
+pub use date_trunc::{DateTruncUnit, GroupByTransform};
 pub use db_clock::DbClock;
 pub use distinct::*;
 pub use error::*;

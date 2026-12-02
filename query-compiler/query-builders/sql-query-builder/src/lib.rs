@@ -287,12 +287,12 @@ impl<'a, V: Visitor<'a>> QueryBuilder for SqlQueryBuilder<'a, V> {
         selections: &[AggregationSelection],
         group_by: Vec<ScalarField>,
         having: Option<Filter>,
-        truncate: &[(ScalarField, query_structure::DateTruncUnit)],
+        group_keys: &[(ScalarField, query_structure::GroupByTransform)],
     ) -> Result<DbQuery, Box<dyn std::error::Error + Send + Sync>> {
         let query = if group_by.is_empty() {
             read::aggregate(model, selections, args, &self.context)
         } else {
-            read::group_by_aggregate(model, args, selections, group_by, having, truncate, &self.context)
+            read::group_by_aggregate(model, args, selections, group_by, having, group_keys, &self.context)
         };
         self.convert_query(query, Chunkable::No)
     }

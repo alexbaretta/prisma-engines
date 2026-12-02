@@ -118,11 +118,11 @@ pub(crate) fn translate_read_query(query: ReadQuery, builder: &dyn QueryBuilder)
             selectors,
             group_by,
             having,
-            truncate,
+            group_keys,
         }) => {
             let has_group_by = !group_by.is_empty();
             let query = builder
-                .build_aggregate(&model, args, &selectors, group_by, having, &truncate)
+                .build_aggregate(&model, args, &selectors, group_by, having, &group_keys)
                 .map_err(TranslateError::QueryBuildFailure)?;
             let expr = Expression::Query(query);
             if has_group_by {

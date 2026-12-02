@@ -225,27 +225,29 @@ pub fn group_by_aggregate(
     selections: &[AggregationSelection],
     group_by: Vec<ScalarFieldRef>,
     having: Option<Filter>,
-    truncate: &[(ScalarFieldRef, DateTruncUnit)],
+    group_keys: &[(ScalarFieldRef, GroupByTransform)],
     ctx: &Context<'_>,
 ) -> Select<'static> {
-    let base_query = if truncate.is_empty() {
+    let base_query = if group_keys.is_empty() {
         args.into_select(model, &[], ctx).0
     } else {
-        truncated_group_by_select(model, args, truncate, ctx)
+        transformed_group_by_select(model, args, group_keys, ctx)
     };
     let select_query = selections.iter().fold(base_query, |acc, sel| match sel {
-        // Prisma Lossless fork (H-3): a truncated field is selected as its bucket, under its own name.
-        AggregationSelection::Field(field) if truncation_of(truncate, field).is_some() => {
-            acc.value(truncated(field, truncation_of(truncate, field).unwrap(), ctx).alias(field.db_name().to_owned()))
-        }
+        // Prisma Lossless fork (H-3, H-7): a transformed field is selected as its group key, under its
+        // own name.
+        AggregationSelection::Field(field) => match transform_of(group_keys, field) {
+            Some(transform) => acc.value(group_key(field, transform, ctx).alias(field.db_name().to_owned())),
+            None => apply_aggregate_selections(acc, sel, ctx, ColumnStyle::ExplicitTable),
+        },
         _ => apply_aggregate_selections(acc, sel, ctx, ColumnStyle::ExplicitTable),
     });
 
     let grouped =
         group_by.into_iter().fold(
             select_query.add_traceparent(ctx.traceparent),
-            |query, field| match truncation_of(truncate, &field) {
-                Some(unit) => query.group_by(truncated(&field, unit, ctx)),
+            |query, field| match transform_of(group_keys, &field) {
+                Some(transform) => query.group_by(group_key(&field, transform, ctx)),
                 None => query.group_by(field.as_column(ctx)),
             },
         );
@@ -260,46 +262,73 @@ pub fn group_by_aggregate(
     }
 }
 
-fn truncation_of(truncate: &[(ScalarFieldRef, DateTruncUnit)], field: &ScalarFieldRef) -> Option<DateTruncUnit> {
-    truncate
+fn transform_of(group_keys: &[(ScalarFieldRef, GroupByTransform)], field: &ScalarFieldRef) -> Option<GroupByTransform> {
+    group_keys
         .iter()
         .find(|(candidate, _)| candidate == field)
-        .map(|(_, unit)| *unit)
+        .map(|(_, transform)| *transform)
 }
 
-/// Prisma Lossless fork (H-3): `date_trunc(unit, column)`; for `timestamptz` in UTC
-/// (`date_trunc(unit, column, 'UTC')`), so buckets match Prisma's UTC `timestamp` columns.
-fn truncated(field: &ScalarFieldRef, unit: DateTruncUnit, ctx: &Context<'_>) -> Expression<'static> {
-    let timestamptz = field.native_type().is_some_and(|nt| nt.name() == "Timestamptz");
-    date_trunc(field.as_column(ctx), unit.as_str(), timestamptz)
+/// Prisma Lossless fork (H-7): the alias of the lateral subquery holding the unnested elements.
+const UNNESTED_TABLE: &str = "__prisma_unnest";
+const UNNESTED_COLUMN: &str = "element";
+
+/// The expression a transformed field is selected, grouped and ordered by.
+///
+/// - H-3: `date_trunc(unit, column)`; for `timestamptz` in UTC (`date_trunc(unit, column, 'UTC')`), so
+///   buckets match Prisma's UTC `timestamp` columns.
+/// - H-7: the element of the lateral `jsonb_array_elements` of the column.
+fn group_key(field: &ScalarFieldRef, transform: GroupByTransform, ctx: &Context<'_>) -> Expression<'static> {
+    match transform {
+        GroupByTransform::Truncate(unit) => {
+            let timestamptz = field.native_type().is_some_and(|nt| nt.name() == "Timestamptz");
+            date_trunc(field.as_column(ctx), unit.as_str(), timestamptz)
+        }
+        GroupByTransform::Unnest => Column::from((UNNESTED_TABLE, UNNESTED_COLUMN)).into(),
+    }
 }
 
 /// The grouped query's select with its filter, `OFFSET`, `LIMIT` and `ORDER BY`, where an ordering by
-/// a truncated field sorts by its bucket. The order definitions align with `args.order_by`.
-fn truncated_group_by_select(
+/// a transformed field sorts by its group key. The order definitions align with `args.order_by`. An
+/// unnested field adds `INNER JOIN LATERAL (SELECT jsonb_array_elements(<field>) AS element) ON TRUE`:
+/// one row per element, none for a row without an array.
+fn transformed_group_by_select(
     model: &Model,
     args: QueryArguments,
-    truncate: &[(ScalarFieldRef, DateTruncUnit)],
+    group_keys: &[(ScalarFieldRef, GroupByTransform)],
     ctx: &Context<'_>,
 ) -> Select<'static> {
     let limit = if args.ignore_take { None } else { args.take.abs() };
     let skip = if args.ignore_skip { 0 } else { args.skip.unwrap_or(0) };
     let UnorderedSelect { select, order_by, .. } = unordered_select(&args, model, &[], ctx);
 
+    let select = group_keys
+        .iter()
+        .filter(|(_, transform)| *transform == GroupByTransform::Unnest)
+        .fold(select, |select, (field, _)| {
+            let elements = Select::default().value(json_array_elements(field.as_column(ctx)).alias(UNNESTED_COLUMN));
+            select.inner_join(
+                Table::from(elements)
+                    .alias(UNNESTED_TABLE)
+                    .on(ConditionTree::NoCondition)
+                    .lateral(),
+            )
+        });
+
     let select =
         args.order_by
             .iter()
             .zip(order_by)
             .fold(select.offset(skip as usize), |select, (ordering, definition)| {
-                let truncated_field = match ordering {
+                let transformed_field = match ordering {
                     OrderBy::Scalar(o) if o.path.is_empty() => {
-                        truncation_of(truncate, &o.field).map(|unit| (&o.field, unit))
+                        transform_of(group_keys, &o.field).map(|transform| (&o.field, transform))
                     }
                     _ => None,
                 };
-                match truncated_field {
-                    Some((field, unit)) => {
-                        select.order_by((truncated(field, unit, ctx), definition.order_definition.1))
+                match transformed_field {
+                    Some((field, transform)) => {
+                        select.order_by((group_key(field, transform, ctx), definition.order_definition.1))
                     }
                     None => select.order_by(definition.order_definition),
                 }

@@ -4,7 +4,7 @@ use crate::ToGraphviz;
 use enumflags2::BitFlags;
 
 use query_structure::{
-    AggregationSelection, DateTruncUnit, Filter, QueryArguments, RelationLoadStrategy, Take, prelude::*,
+    AggregationSelection, Filter, GroupByTransform, QueryArguments, RelationLoadStrategy, Take, prelude::*,
 };
 use std::fmt::Display;
 
@@ -251,7 +251,7 @@ pub struct AggregateRecordsQuery {
     pub group_by: Vec<ScalarFieldRef>,
     pub having: Option<Filter>,
     /// Prisma Lossless fork (H-3): `DateTime` group-by fields grouped by their truncation.
-    pub truncate: Vec<(ScalarFieldRef, DateTruncUnit)>,
+    pub group_keys: Vec<(ScalarFieldRef, GroupByTransform)>,
 }
 
 impl FilteredQuery for RecordQuery {

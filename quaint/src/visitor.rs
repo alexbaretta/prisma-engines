@@ -133,6 +133,14 @@ pub trait Visitor<'a> {
         .build())
     }
 
+    /// Prisma Lossless fork (H-7): the elements of a JSON array, PostgreSQL only.
+    fn visit_json_array_elements(&mut self, _elements: JsonArrayElements<'a>) -> Result {
+        Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+            "Unnesting JSON arrays is supported only on PostgreSQL.".into(),
+        ))
+        .build())
+    }
+
     /// Prisma Lossless fork (H-6): a substring match over JSON array elements, PostgreSQL only.
     fn visit_json_array_elements_like(&mut self, _like: JsonArrayElementsLike<'a>) -> Result {
         Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
@@ -1311,6 +1319,8 @@ pub trait Visitor<'a> {
             FunctionType::JsonArrayElementsLike(like) => self.visit_json_array_elements_like(like)?,
             // Prisma Lossless fork (H-3): rendered by the PostgreSQL visitor only.
             FunctionType::DateTrunc(trunc) => self.visit_date_trunc(trunc)?,
+            // Prisma Lossless fork (H-7): rendered by the PostgreSQL visitor only.
+            FunctionType::JsonArrayElements(elements) => self.visit_json_array_elements(elements)?,
             FunctionType::TimestamptzCast(cast) => {
                 self.surround_with("(", ")", |s| s.visit_expression(*cast.expr))?;
                 self.write("::timestamptz")?;
