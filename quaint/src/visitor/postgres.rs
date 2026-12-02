@@ -161,6 +161,12 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         Ok(())
     }
 
+    fn visit_date_trunc(&mut self, trunc: DateTrunc<'a>) -> visitor::Result {
+        self.write(format!("date_trunc('{}', ", trunc.unit))?;
+        self.visit_expression(*trunc.expr)?;
+        self.write(if trunc.utc { ", 'UTC')" } else { ")" })
+    }
+
     fn visit_json_array_elements_like(&mut self, like: JsonArrayElementsLike<'a>) -> visitor::Result {
         let mut exprs = like.exprs.into_iter();
         let (Some(array), Some(pattern)) = (exprs.next(), exprs.next()) else {

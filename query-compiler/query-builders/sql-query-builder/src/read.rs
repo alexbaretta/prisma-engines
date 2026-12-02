@@ -225,18 +225,30 @@ pub fn group_by_aggregate(
     selections: &[AggregationSelection],
     group_by: Vec<ScalarFieldRef>,
     having: Option<Filter>,
+    truncate: &[(ScalarFieldRef, DateTruncUnit)],
     ctx: &Context<'_>,
 ) -> Select<'static> {
-    let (base_query, _) = args.into_select(model, &[], ctx);
-    let select_query = selections.iter().fold(base_query, |acc, sel| {
-        apply_aggregate_selections(acc, sel, ctx, ColumnStyle::ExplicitTable)
+    let base_query = if truncate.is_empty() {
+        args.into_select(model, &[], ctx).0
+    } else {
+        truncated_group_by_select(model, args, truncate, ctx)
+    };
+    let select_query = selections.iter().fold(base_query, |acc, sel| match sel {
+        // Prisma Lossless fork (H-3): a truncated field is selected as its bucket, under its own name.
+        AggregationSelection::Field(field) if truncation_of(truncate, field).is_some() => {
+            acc.value(truncated(field, truncation_of(truncate, field).unwrap(), ctx).alias(field.db_name().to_owned()))
+        }
+        _ => apply_aggregate_selections(acc, sel, ctx, ColumnStyle::ExplicitTable),
     });
 
-    let grouped = group_by
-        .into_iter()
-        .fold(select_query.add_traceparent(ctx.traceparent), |query, field| {
-            query.group_by(field.as_column(ctx))
-        });
+    let grouped =
+        group_by.into_iter().fold(
+            select_query.add_traceparent(ctx.traceparent),
+            |query, field| match truncation_of(truncate, &field) {
+                Some(unit) => query.group_by(truncated(&field, unit, ctx)),
+                None => query.group_by(field.as_column(ctx)),
+            },
+        );
 
     match having {
         Some(filter) => {
@@ -245,6 +257,57 @@ pub fn group_by_aggregate(
             grouped.having(cond)
         }
         None => grouped,
+    }
+}
+
+fn truncation_of(truncate: &[(ScalarFieldRef, DateTruncUnit)], field: &ScalarFieldRef) -> Option<DateTruncUnit> {
+    truncate
+        .iter()
+        .find(|(candidate, _)| candidate == field)
+        .map(|(_, unit)| *unit)
+}
+
+/// Prisma Lossless fork (H-3): `date_trunc(unit, column)`; for `timestamptz` in UTC
+/// (`date_trunc(unit, column, 'UTC')`), so buckets match Prisma's UTC `timestamp` columns.
+fn truncated(field: &ScalarFieldRef, unit: DateTruncUnit, ctx: &Context<'_>) -> Expression<'static> {
+    let timestamptz = field.native_type().is_some_and(|nt| nt.name() == "Timestamptz");
+    date_trunc(field.as_column(ctx), unit.as_str(), timestamptz)
+}
+
+/// The grouped query's select with its filter, `OFFSET`, `LIMIT` and `ORDER BY`, where an ordering by
+/// a truncated field sorts by its bucket. The order definitions align with `args.order_by`.
+fn truncated_group_by_select(
+    model: &Model,
+    args: QueryArguments,
+    truncate: &[(ScalarFieldRef, DateTruncUnit)],
+    ctx: &Context<'_>,
+) -> Select<'static> {
+    let limit = if args.ignore_take { None } else { args.take.abs() };
+    let skip = if args.ignore_skip { 0 } else { args.skip.unwrap_or(0) };
+    let UnorderedSelect { select, order_by, .. } = unordered_select(&args, model, &[], ctx);
+
+    let select =
+        args.order_by
+            .iter()
+            .zip(order_by)
+            .fold(select.offset(skip as usize), |select, (ordering, definition)| {
+                let truncated_field = match ordering {
+                    OrderBy::Scalar(o) if o.path.is_empty() => {
+                        truncation_of(truncate, &o.field).map(|unit| (&o.field, unit))
+                    }
+                    _ => None,
+                };
+                match truncated_field {
+                    Some((field, unit)) => {
+                        select.order_by((truncated(field, unit, ctx), definition.order_definition.1))
+                    }
+                    None => select.order_by(definition.order_definition),
+                }
+            });
+
+    match limit {
+        Some(limit) => select.limit(limit as usize),
+        None => select,
     }
 }
 

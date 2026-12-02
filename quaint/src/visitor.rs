@@ -125,6 +125,14 @@ pub trait Visitor<'a> {
     /// A walk through an `INSERT` statement
     fn visit_insert(&mut self, insert: Insert<'a>) -> Result;
 
+    /// Prisma Lossless fork (H-3): `date_trunc`, PostgreSQL only.
+    fn visit_date_trunc(&mut self, _trunc: DateTrunc<'a>) -> Result {
+        Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+            "Truncating dates is supported only on PostgreSQL.".into(),
+        ))
+        .build())
+    }
+
     /// Prisma Lossless fork (H-6): a substring match over JSON array elements, PostgreSQL only.
     fn visit_json_array_elements_like(&mut self, _like: JsonArrayElementsLike<'a>) -> Result {
         Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
@@ -1301,6 +1309,8 @@ pub trait Visitor<'a> {
             FunctionType::DbClock(clock) => self.visit_db_clock(clock)?,
             // Prisma Lossless fork (H-6): rendered by the PostgreSQL visitor only.
             FunctionType::JsonArrayElementsLike(like) => self.visit_json_array_elements_like(like)?,
+            // Prisma Lossless fork (H-3): rendered by the PostgreSQL visitor only.
+            FunctionType::DateTrunc(trunc) => self.visit_date_trunc(trunc)?,
             FunctionType::TimestamptzCast(cast) => {
                 self.surround_with("(", ")", |s| s.visit_expression(*cast.expr))?;
                 self.write("::timestamptz")?;

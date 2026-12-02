@@ -2,7 +2,10 @@
 use super::FilteredQuery;
 use crate::ToGraphviz;
 use enumflags2::BitFlags;
-use query_structure::{AggregationSelection, Filter, QueryArguments, RelationLoadStrategy, Take, prelude::*};
+
+use query_structure::{
+    AggregationSelection, DateTruncUnit, Filter, QueryArguments, RelationLoadStrategy, Take, prelude::*,
+};
 use std::fmt::Display;
 
 #[allow(clippy::enum_variant_names)]
@@ -247,6 +250,8 @@ pub struct AggregateRecordsQuery {
     pub selectors: Vec<AggregationSelection>,
     pub group_by: Vec<ScalarFieldRef>,
     pub having: Option<Filter>,
+    /// Prisma Lossless fork (H-3): `DateTime` group-by fields grouped by their truncation.
+    pub truncate: Vec<(ScalarFieldRef, DateTruncUnit)>,
 }
 
 impl FilteredQuery for RecordQuery {

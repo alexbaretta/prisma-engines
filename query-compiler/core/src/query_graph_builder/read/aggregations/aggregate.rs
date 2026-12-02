@@ -33,6 +33,7 @@ pub(crate) fn aggregate(field: ParsedField<'_>, model: Model) -> QueryGraphBuild
         args,
         selectors,
         group_by: vec![],
+        truncate: vec![],
         having: None,
     }))
 }

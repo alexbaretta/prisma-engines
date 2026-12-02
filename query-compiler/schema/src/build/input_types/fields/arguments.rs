@@ -171,8 +171,9 @@ fn pagination_argument<'a>(arg: &'static str, model: &Model) -> InputField<'a> {
 pub(crate) fn group_by_arguments(ctx: &QuerySchema, model: Model) -> Vec<InputField<'_>> {
     let field_enum_type = InputType::Enum(model_field_enum(&model));
     let filter_object = InputType::object(filter_objects::scalar_filter_object_type(ctx, model.clone(), true));
+    let truncate = group_by_truncate_argument(ctx, &model);
 
-    vec![
+    let mut arguments = vec![
         where_argument(ctx, &model),
         order_by_argument(ctx, model.clone().into(), OrderByOptions::new().with_aggregates()),
         input_field(
@@ -183,7 +184,45 @@ pub(crate) fn group_by_arguments(ctx: &QuerySchema, model: Model) -> Vec<InputFi
         input_field(args::HAVING, vec![filter_object], None).optional(),
         take_argument(&model),
         skip_argument(&model),
-    ]
+    ];
+    arguments.extend(truncate);
+    arguments
+}
+
+/// Prisma Lossless fork (H-3): `truncate: { <DateTime field>: 'day' | ... }` on PostgreSQL, for models
+/// with non-list `DateTime` fields.
+fn group_by_truncate_argument<'a>(ctx: &'a QuerySchema, model: &Model) -> Option<InputField<'a>> {
+    if ctx.connector.flavour() != psl::datamodel_connector::Flavour::Postgres {
+        return None;
+    }
+    let date_fields: Vec<_> = model
+        .fields()
+        .scalar()
+        .filter(|field| field.type_identifier() == query_structure::TypeIdentifier::DateTime && !field.is_list())
+        .collect();
+    if date_fields.is_empty() {
+        return None;
+    }
+
+    let unit_enum = EnumType::string(
+        Identifier::new_prisma("DateTimeTruncation"),
+        query_structure::DateTruncUnit::ALL
+            .into_iter()
+            .map(|unit| unit.as_str().to_owned())
+            .collect(),
+    );
+    let mut input_object =
+        init_input_object_type(Identifier::new_prisma(format!("{}GroupByTruncateInput", model.name())));
+    input_object.set_fields(move || {
+        date_fields
+            .iter()
+            .map(|field| {
+                simple_input_field(field.name().to_owned(), InputType::Enum(unit_enum.clone()), None).optional()
+            })
+            .collect()
+    });
+
+    Some(input_field(args::TRUNCATE, vec![InputType::object(input_object)], None).optional())
 }
 
 pub(crate) struct ManyRecordsSelectionArgumentsBuilder<'a> {

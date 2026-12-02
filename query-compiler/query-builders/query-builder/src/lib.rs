@@ -48,6 +48,8 @@ pub trait QueryBuilder {
         selections: &[AggregationSelection],
         group_by: Vec<ScalarField>,
         having: Option<Filter>,
+        // Prisma Lossless fork (H-3): group-by fields grouped by their truncation.
+        truncate: &[(ScalarField, query_structure::DateTruncUnit)],
     ) -> Result<DbQuery, Box<dyn std::error::Error + Send + Sync>>;
 
     fn build_create_record(

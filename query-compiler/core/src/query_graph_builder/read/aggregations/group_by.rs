@@ -1,6 +1,6 @@
 use super::*;
 use crate::{AggregateRecordsQuery, ArgumentListLookup, ParsedInputValue, ReadQuery, query_document::ParsedField};
-use query_structure::{Filter, Model, OrderBy, ScalarFieldRef};
+use query_structure::{DateTruncUnit, Filter, Model, OrderBy, PrismaValue, ScalarFieldRef};
 use schema::constants::args;
 use std::convert::TryInto;
 
@@ -15,6 +15,10 @@ pub(crate) fn group_by(mut field: ParsedField<'_>, model: Model) -> QueryGraphBu
         Some(having_arg) => Some(extract_filter(having_arg.value.try_into()?, &model)?),
         None => None,
     };
+    let truncate = match field.arguments.lookup(args::TRUNCATE) {
+        Some(truncate_arg) => extract_truncation(truncate_arg.value, &model)?,
+        None => vec![],
+    };
 
     let args = extractors::extract_query_args(field.arguments, &model)?;
     let nested_fields = field.nested_fields.unwrap().fields;
@@ -27,7 +31,8 @@ pub(crate) fn group_by(mut field: ParsedField<'_>, model: Model) -> QueryGraphBu
 
     verify_selections(&selectors, &group_by)
         .and_then(|_| verify_orderings(&args.order_by, &group_by))
-        .and_then(|_| verify_having(having.as_ref(), &selectors))?;
+        .and_then(|_| verify_having(having.as_ref(), &selectors))
+        .and_then(|_| verify_truncation(&truncate, &group_by, having.as_ref()))?;
 
     Ok(ReadQuery::AggregateRecordsQuery(AggregateRecordsQuery {
         name,
@@ -38,7 +43,63 @@ pub(crate) fn group_by(mut field: ParsedField<'_>, model: Model) -> QueryGraphBu
         selectors,
         group_by,
         having,
+        truncate,
     }))
+}
+
+/// Prisma Lossless fork (H-3): the `truncate` argument, `{ <DateTime field>: <unit> }`.
+fn extract_truncation(
+    value: ParsedInputValue<'_>,
+    model: &Model,
+) -> QueryGraphBuilderResult<Vec<(ScalarFieldRef, DateTruncUnit)>> {
+    let map: crate::ParsedInputMap<'_> = value.try_into()?;
+    map.into_iter()
+        .map(|(name, value)| {
+            let field = model.fields().find_from_scalar(&name).map_err(|_| {
+                QueryGraphBuilderError::InputError(format!("`truncate`: `{name}` is not a field of the model"))
+            })?;
+            let unit = match value.try_into()? {
+                PrismaValue::Enum(unit) | PrismaValue::String(unit) => DateTruncUnit::parse(&unit),
+                _ => None,
+            }
+            .ok_or_else(|| QueryGraphBuilderError::InputError(format!("`truncate`: invalid unit for `{name}`")))?;
+            Ok((field, unit))
+        })
+        .collect()
+}
+
+/// Prisma Lossless fork (H-3): every truncated field is grouped by, and `having` does not filter
+/// one (it would compare the raw column, which is not grouped).
+fn verify_truncation(
+    truncate: &[(ScalarFieldRef, DateTruncUnit)],
+    group_by: &[ScalarFieldRef],
+    having: Option<&Filter>,
+) -> QueryGraphBuilderResult<()> {
+    if let Some((field, _)) = truncate.iter().find(|(field, _)| !group_by.contains(field)) {
+        return Err(QueryGraphBuilderError::InputError(format!(
+            "`truncate` names `{}`, which is not in the by-arguments of the query.",
+            field.name()
+        )));
+    }
+    let filtered = having.map(plain_scalar_fields).unwrap_or_default();
+    if let Some((field, _)) = truncate.iter().find(|(field, _)| filtered.contains(&field)) {
+        return Err(QueryGraphBuilderError::InputError(format!(
+            "`having` cannot filter `{}`, which is truncated; filter it in `where` instead.",
+            field.name()
+        )));
+    }
+    Ok(())
+}
+
+/// The scalar fields a filter compares directly (not inside aggregation filters).
+fn plain_scalar_fields(filter: &Filter) -> Vec<&ScalarFieldRef> {
+    match filter {
+        Filter::And(inner) | Filter::Or(inner) | Filter::Not(inner) => {
+            inner.iter().flat_map(plain_scalar_fields).collect()
+        }
+        Filter::Scalar(sf) => sf.scalar_fields(),
+        _ => vec![],
+    }
 }
 
 /// Cross checks that the selections of the request are valid with regard to the requested group bys:
