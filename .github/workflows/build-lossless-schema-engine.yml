@@ -23,7 +23,7 @@ on:
         description: 'Full 40-character prisma-engines commit to build'
         type: string
         required: true
-        default: '03842a04c01d7d467637d41aa3c26a76d0af90fb'
+        default: '86698c40920474e9137a99562f984aa6901f6df1'
   push:
     branches:
       - target-7.10.1-lossless
@@ -34,7 +34,7 @@ permissions:
   contents: read
 
 env:
-  DEFAULT_COMMIT: 03842a04c01d7d467637d41aa3c26a76d0af90fb
+  DEFAULT_COMMIT: 86698c40920474e9137a99562f984aa6901f6df1
 
 jobs:
   build:
