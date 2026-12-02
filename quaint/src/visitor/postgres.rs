@@ -134,6 +134,14 @@ impl<'a> Visitor<'a> for Postgres<'a> {
     /// (`+ make_interval(secs => $n)`) and then, for `timestamp` columns, converted with
     /// `AT TIME ZONE 'UTC'`. The statement gets the clock's CTE (see `define_db_clock`).
     fn visit_db_clock(&mut self, clock: DbClock<'a>) -> visitor::Result {
+        if clock.instant == DbInstant::Transaction {
+            // H-9: the transaction's time, `now()`, is the same for every statement of the
+            // transaction; it needs no statement-level CTE.
+            return match clock.at_utc {
+                true => self.write("(now() AT TIME ZONE 'UTC')"),
+                false => self.write("now()"),
+            };
+        }
         self.uses_db_clock = true;
 
         if clock.at_utc {
@@ -991,6 +999,18 @@ mod tests {
         let (sql, _) = Postgres::build(update).unwrap();
         assert_eq!(
             format!(r#"{CLOCK_CTE}UPDATE "t" SET "exp" = {CLOCK} WHERE "exp" < {CLOCK}"#),
+            sql
+        );
+    }
+
+    #[test]
+    fn test_transaction_time_needs_no_cte() {
+        let insert = Insert::single_into("t")
+            .value("created", db_transaction_time(false))
+            .value("seen", db_transaction_time(true));
+        let (sql, _) = Postgres::build(insert).unwrap();
+        assert_eq!(
+            r#"INSERT INTO "t" ("created","seen") VALUES (now(),(now() AT TIME ZONE 'UTC'))"#,
             sql
         );
     }

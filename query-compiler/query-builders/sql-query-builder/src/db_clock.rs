@@ -2,7 +2,8 @@
 
 use crate::{convert, value::Placeholder};
 use prisma_value::{Placeholder as PrismaValuePlaceholder, PrismaValue};
-use quaint::ast::{Expression, Value, db_clock};
+use psl::datamodel_connector::Flavour;
+use quaint::ast::{Expression, Value, db_clock, db_transaction_time};
 use query_structure::{DbClock, ScalarField, TypeIdentifier};
 
 /// The clock compared with or written to `field`: bare `clock_timestamp()` for a `timestamptz`
@@ -11,6 +12,21 @@ use query_structure::{DbClock, ScalarField, TypeIdentifier};
 pub(crate) fn db_clock_for_field(field: &ScalarField, clock: DbClock) -> Expression<'static> {
     let timestamptz = field.native_type().is_some_and(|nt| nt.name() == "Timestamptz");
     db_clock_expression(clock, !timestamptz)
+}
+
+/// Prisma Lossless fork (H-9): on PostgreSQL, the `now()` value generator of `@default(now())` and
+/// `@updatedAt` is the database's transaction time, rendered for `field` (`now()` for `timestamptz`,
+/// UTC wall-clock time for Prisma's `timestamp` columns and `date`/`time`); `None` for any other
+/// value or connector, which keep the client-generated value.
+pub(crate) fn db_now_for_field(field: &ScalarField, value: &PrismaValue) -> Option<Expression<'static>> {
+    let postgres = field.dm.schema.connector.flavour() == Flavour::Postgres;
+    match value {
+        PrismaValue::GeneratorCall { name, .. } if postgres && name == "now" => {
+            let timestamptz = field.native_type().is_some_and(|nt| nt.name() == "Timestamptz");
+            Some(db_transaction_time(!timestamptz))
+        }
+        _ => None,
+    }
 }
 
 /// The clock as an absolute instant (`timestamptz`), e.g. to compare JSON text cast to `timestamptz`.

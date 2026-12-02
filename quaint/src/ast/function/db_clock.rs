@@ -5,13 +5,25 @@
 use super::{Function, FunctionType};
 use crate::ast::Expression;
 
-/// The server clock when the statement runs.
+/// The server clock when the statement runs, or (Prisma Lossless fork, H-9) the transaction's time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DbClock<'a> {
     /// Signed offset in seconds, normally a bound parameter.
     pub(crate) offset_seconds: Option<Box<Expression<'a>>>,
     /// Convert to UTC wall-clock time, for `timestamp` (without time zone) columns.
     pub(crate) at_utc: bool,
+    /// Which instant the clock reads.
+    pub(crate) instant: DbInstant,
+}
+
+/// The instant a [`DbClock`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbInstant {
+    /// `clock_timestamp()`, read once per statement (feature A).
+    Statement,
+    /// `now()`: the start of the transaction, the time of a column `DEFAULT CURRENT_TIMESTAMP`
+    /// (H-9, `@default(now())` and `@updatedAt`).
+    Transaction,
 }
 
 /// The clock as read once per statement: PostgreSQL renders a statement-level CTE,
@@ -43,6 +55,33 @@ pub fn db_clock<'a>(offset_seconds: Option<Expression<'a>>, at_utc: bool) -> Exp
         typ_: FunctionType::DbClock(DbClock {
             offset_seconds: offset_seconds.map(Box::new),
             at_utc,
+            instant: DbInstant::Statement,
+        }),
+        alias: None,
+    }
+    .into()
+}
+
+/// The transaction's time, `now()` (no statement CTE), converted with `AT TIME ZONE 'UTC'` when
+/// `at_utc` is set.
+///
+/// ```rust
+/// # use quaint::{ast::*, visitor::{Visitor, Postgres}};
+/// # fn main() -> Result<(), quaint::error::Error> {
+/// let (sql, _) = Postgres::build(Select::default().value(db_transaction_time(false)))?;
+/// assert_eq!("SELECT now()", sql);
+///
+/// let (sql, _) = Postgres::build(Select::default().value(db_transaction_time(true)))?;
+/// assert_eq!("SELECT (now() AT TIME ZONE 'UTC')", sql);
+/// # Ok(())
+/// # }
+/// ```
+pub fn db_transaction_time<'a>(at_utc: bool) -> Expression<'a> {
+    Function {
+        typ_: FunctionType::DbClock(DbClock {
+            offset_seconds: None,
+            at_utc,
+            instant: DbInstant::Transaction,
         }),
         alias: None,
     }

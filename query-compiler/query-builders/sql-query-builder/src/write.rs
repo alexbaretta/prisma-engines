@@ -1,4 +1,4 @@
-use crate::db_clock::db_clock_for_field;
+use crate::db_clock::{db_clock_for_field, db_now_for_field};
 use crate::limit::wrap_with_limit_subquery_if_needed;
 use crate::{Context, model_extensions::*, sql_trace::SqlTraceComment};
 use crate::{FilterBuilder, update};
@@ -104,6 +104,11 @@ fn insert_value(field: &ScalarFieldRef, write_op: WriteOperation, ctx: &Context<
         .try_into()
         .expect("Create calls can only use PrismaValue write expressions (right now).");
 
+    // H-9: `@default(now())` and `@updatedAt` from the database on PostgreSQL.
+    if let Some(now) = db_now_for_field(field, &value) {
+        return now;
+    }
+
     field.value(value, ctx).into()
 }
 
@@ -166,7 +171,9 @@ pub fn build_update_and_set_query(
 
             let value: Expression = match val.try_into_scalar().unwrap() {
                 ScalarWriteOperation::Field(_) => unimplemented!(),
-                ScalarWriteOperation::Set(rhs) => field.value(rhs, ctx).into(),
+                ScalarWriteOperation::Set(rhs) => {
+                    db_now_for_field(&field, &rhs).unwrap_or_else(|| field.value(rhs, ctx).into())
+                }
                 ScalarWriteOperation::Add(rhs) if field.is_list() => {
                     let e: Expression = Column::from((table.clone(), name.clone())).into();
                     let arr = match rhs {
