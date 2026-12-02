@@ -214,7 +214,28 @@ pub(crate) fn build(
             // that contains all the values required for the ordering row comparison (order_subquery).
             // That does _not_ mean that this retrieved row has an ordering unique across all records, because
             // that can only be true if the orderBy contains a combination of fields that are unique, or a single unique field.
-            let cursor_condition = cursor_row.clone().equals(cursor_values.clone());
+            //
+            // Prisma Lossless fork (H-8): a null member (a nulls-not-distinct unique) is located with
+            // `IS NULL`; a row comparison with a NULL never matches.
+            let cursor_condition: ConditionTree<'static> = if cursor_values.iter().any(Value::is_null) {
+                ConditionTree::And(
+                    cursor_row
+                        .values
+                        .iter()
+                        .cloned()
+                        .zip(cursor_values.iter().cloned())
+                        .map(|(column, value)| {
+                            if value.is_null() {
+                                column.is_null().into()
+                            } else {
+                                column.equals(value).into()
+                            }
+                        })
+                        .collect(),
+                )
+            } else {
+                cursor_row.clone().equals(cursor_values.clone()).into()
+            };
 
             // Orderings for this query. Influences which fields we need to fetch for comparing order fields.
             let mut definitions = order_definitions(query_arguments, model, order_by_defs, ctx);

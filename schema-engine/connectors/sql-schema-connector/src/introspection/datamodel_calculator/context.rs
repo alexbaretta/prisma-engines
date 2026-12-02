@@ -144,6 +144,16 @@ impl<'a> DatamodelCalculatorContext<'a> {
         self.sql_family
     }
 
+    /// Prisma Lossless fork (H-8): a PostgreSQL unique index created `NULLS NOT DISTINCT`. Such an
+    /// index renders as `@@unique(..., nullsNotDistinct: true)`, even on a single column.
+    pub(crate) fn index_nulls_not_distinct(&self, index_id: sql::IndexId) -> bool {
+        self.sql_family.is_postgres()
+            && self
+                .sql_schema
+                .downcast_connector_data::<sql::postgres::PostgresSchemaExt>()
+                .index_nulls_not_distinct(index_id)
+    }
+
     /// Iterate over the database tables, combined together with a
     /// possible existing model in the PSL.
     pub(crate) fn model_pairs(&'a self) -> impl Iterator<Item = ModelPair<'a>> + 'a {

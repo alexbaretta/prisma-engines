@@ -1,0 +1,11 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model A {
+  id Int     @id
+  a  Int
+  b  String?
+
+  @@unique([a, b], nullsNotDistinct: true)
+}

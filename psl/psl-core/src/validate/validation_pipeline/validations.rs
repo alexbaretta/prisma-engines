@@ -138,6 +138,7 @@ pub(super) fn validate(ctx: &mut Context<'_>) {
                 indexes::opclasses_are_not_allowed_with_other_than_normal_indices(index, ctx);
                 indexes::composite_type_in_compound_unique_index(index, ctx);
                 indexes::partial_index_supported(index, ctx);
+                indexes::nulls_not_distinct_supported(index, ctx);
             }
 
             for field_attribute in index.scalar_field_attributes() {

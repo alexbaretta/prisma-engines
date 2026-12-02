@@ -189,6 +189,7 @@ impl SqlSchemaDifferFlavour for PostgresSchemaDifferFlavour {
 
         columns_previous.len() == columns_next.len()
             && previous_algo == next_algo
+            && pg_ext_previous.index_nulls_not_distinct(a.id) == pg_ext_next.index_nulls_not_distinct(b.id)
             && columns_previous.zip(columns_next).all(|(col_a, col_b)| {
                 let a_class = pg_ext_previous.get_opclass(col_a.id);
                 let b_class = pg_ext_next.get_opclass(col_b.id);

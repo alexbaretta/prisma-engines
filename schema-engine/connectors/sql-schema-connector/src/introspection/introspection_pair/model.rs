@@ -266,7 +266,7 @@ impl<'a> ModelPair<'a> {
     pub(crate) fn indexes(self) -> impl Iterator<Item = IndexPair<'a>> {
         self.next
             .indexes()
-            .filter(|i| !(i.is_unique() && i.columns().len() == 1))
+            .filter(|i| !(i.is_unique() && i.columns().len() == 1) || self.context.index_nulls_not_distinct(i.id))
             .filter(|i| !i.is_primary_key())
             .map(move |next| {
                 let previous = self.previous.and_then(|prev| {

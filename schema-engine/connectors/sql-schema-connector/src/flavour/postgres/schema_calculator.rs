@@ -140,6 +140,10 @@ impl SqlSchemaCalculatorFlavour for PostgresSchemaCalculatorFlavour {
                 };
                 postgres_ext.indexes.push((sql_index.id, sql_index_algorithm));
 
+                if index.nulls_not_distinct() {
+                    postgres_ext.nulls_not_distinct_indexes.push(sql_index.id);
+                }
+
                 for (field_idx, attrs) in index.scalar_field_attributes().enumerate() {
                     if let Some(opclass) = attrs.operator_class() {
                         let field_id = sql_index.columns().nth(field_idx).unwrap().id;

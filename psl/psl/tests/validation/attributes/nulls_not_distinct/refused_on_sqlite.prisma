@@ -1,0 +1,17 @@
+datasource db {
+  provider = "sqlite"
+}
+
+model A {
+  id Int     @id
+  a  Int
+  b  String?
+
+  @@unique([a, b], nullsNotDistinct: true)
+}
+// [1;91merror[0m: [1mError parsing attribute "@@unique": The `nullsNotDistinct` argument is supported only on PostgreSQL, not on sqlite.[0m
+//   [1;94m-->[0m  [4mschema.prisma:10[0m
+// [1;94m   | [0m
+// [1;94m 9 | [0m
+// [1;94m10 | [0m  @@unique([a, b], [1;91mnullsNotDistinct: true[0m)
+// [1;94m   | [0m

@@ -33,7 +33,7 @@ use crate::{
     query_graph_builder::resolve_compound_field,
 };
 use itertools::Itertools;
-use query_structure::Model;
+use query_structure::{Model, PrismaValue};
 use schema::{QuerySchema, constants::*};
 use std::collections::HashMap;
 use user_facing_errors::query_engine::validation::ValidationError;
@@ -75,6 +75,7 @@ impl BatchDocument {
     /// - non scalar filters (ie: relation filters, boolean operators...)
     /// - any scalar filters that is not `EQUALS`
     /// - nativetypes (citext)
+    /// - null unique values (Prisma Lossless fork, H-8)
     fn invalid_compact_filter(op: &Operation, schema: &QuerySchema) -> bool {
         if !op.is_find_unique(schema) {
             return true;
@@ -90,10 +91,14 @@ impl BatchDocument {
         let model = schema.internal_data_model.clone().zip(field.model().unwrap());
 
         where_obj.iter().any(|(key, val)| match val {
-            // If it's a compound, then it's still considered as scalar
-            ArgumentValue::Object(_) if resolve_compound_field(key, &model).is_some() => false,
+            // Prisma Lossless fork (H-8): a null member of a nulls-not-distinct unique is matched with
+            // `IS NULL`, which an `IN` list of the compacted findMany cannot express.
+            ArgumentValue::Object(obj) if resolve_compound_field(key, &model).is_some() => obj
+                .values()
+                .any(|member| matches!(member, ArgumentValue::Scalar(PrismaValue::Null))),
             // Otherwise, we just look for a scalar field inside the model. If it's not one, then we break.
             val => match model.fields().find_from_scalar(key) {
+                Ok(_) if matches!(val, ArgumentValue::Scalar(PrismaValue::Null)) => true,
                 Ok(sf) => match val {
                     // Consider scalar _only_ if the filter object contains "equals". eg: `{ scalar_field: { equals: 1 } }`
                     ArgumentValue::Object(obj) => !obj.contains_key(filters::EQUALS),

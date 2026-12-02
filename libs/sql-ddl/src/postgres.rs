@@ -348,6 +348,8 @@ pub struct CreateIndex<'a> {
     pub columns: Vec<IndexColumn<'a>>,
     pub using: Option<IndexAlgorithm>,
     pub where_clause: Option<Cow<'a, str>>,
+    /// Prisma Lossless fork (H-8): `NULLS NOT DISTINCT` (PostgreSQL 15+, unique indexes).
+    pub nulls_not_distinct: bool,
 }
 
 impl Display for CreateIndex<'_> {
@@ -390,6 +392,10 @@ impl Display for CreateIndex<'_> {
             .join(", ", f)?;
 
         f.write_str(")")?;
+
+        if self.nulls_not_distinct {
+            f.write_str(" NULLS NOT DISTINCT")?;
+        }
 
         if let Some(predicate) = &self.where_clause {
             write!(f, " WHERE {}", predicate)?;
@@ -440,6 +446,7 @@ mod tests {
             columns,
             using: None,
             where_clause: None,
+            nulls_not_distinct: false,
         };
 
         assert_eq!(
@@ -459,6 +466,7 @@ mod tests {
             columns,
             using: Some(IndexAlgorithm::Hash),
             where_clause: None,
+            nulls_not_distinct: false,
         };
 
         assert_eq!(
@@ -489,6 +497,7 @@ mod tests {
             columns,
             using: None,
             where_clause: None,
+            nulls_not_distinct: false,
         };
 
         assert_eq!(
@@ -508,11 +517,30 @@ mod tests {
             columns,
             using: None,
             where_clause: Some("status = 'active'".into()),
+            nulls_not_distinct: false,
         };
 
         assert_eq!(
             create_index.to_string(),
             "CREATE UNIQUE INDEX \"meow_idx\" ON \"Cat\"(\"name\") WHERE status = 'active'"
+        )
+    }
+
+    #[test]
+    fn create_nulls_not_distinct_unique_index() {
+        let create_index = CreateIndex {
+            is_unique: true,
+            index_name: "meow_idx".into(),
+            table_reference: &PostgresIdentifier::Simple(Cow::Borrowed("Cat")),
+            columns: vec![IndexColumn::new("name"), IndexColumn::new("owner")],
+            using: None,
+            where_clause: Some("status = 'active'".into()),
+            nulls_not_distinct: true,
+        };
+
+        assert_eq!(
+            create_index.to_string(),
+            "CREATE UNIQUE INDEX \"meow_idx\" ON \"Cat\"(\"name\", \"owner\") NULLS NOT DISTINCT WHERE status = 'active'"
         )
     }
 

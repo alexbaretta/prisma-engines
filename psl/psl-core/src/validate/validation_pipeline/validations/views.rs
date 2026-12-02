@@ -49,6 +49,14 @@ pub(super) fn index(index: IndexWalker<'_>, ctx: &mut Context<'_>) {
             index.ast_attribute().span,
         ));
     }
+
+    // Prisma Lossless fork (H-8): only a NULLS NOT DISTINCT index makes a null lookup unique.
+    if index.has_nulls_not_distinct_argument() {
+        ctx.push_error(DatamodelError::new_validation_error(
+            "@@unique annotations on views are not backed by unique indexes in the database and cannot be nullsNotDistinct.",
+            index.ast_attribute().span,
+        ));
+    }
 }
 
 pub(super) fn index_field_attribute(

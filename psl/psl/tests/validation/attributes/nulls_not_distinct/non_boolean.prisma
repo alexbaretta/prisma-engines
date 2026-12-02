@@ -1,0 +1,17 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model A {
+  id Int     @id
+  a  Int
+  b  String?
+
+  @@unique([a, b], nullsNotDistinct: "yes")
+}
+// [1;91merror[0m: [1mExpected a boolean value, but received string value `"yes"`.[0m
+//   [1;94m-->[0m  [4mschema.prisma:10[0m
+// [1;94m   | [0m
+// [1;94m 9 | [0m
+// [1;94m10 | [0m  @@unique([a, b], nullsNotDistinct: [1;91m"yes"[0m)
+// [1;94m   | [0m

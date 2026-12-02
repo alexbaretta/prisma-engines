@@ -1,5 +1,6 @@
 mod cockroachdb;
 mod mssql;
+mod nulls_not_distinct;
 mod partial;
 mod postgres;
 

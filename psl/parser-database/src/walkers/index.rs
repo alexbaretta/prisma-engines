@@ -177,6 +177,17 @@ impl<'db> IndexWalker<'db> {
         self.index_attribute.clustered
     }
 
+    /// Prisma Lossless fork (H-8): `@@unique(nullsNotDistinct: true)`, a unique index in which
+    /// NULLs are equal (PostgreSQL 15 `NULLS NOT DISTINCT`).
+    pub fn nulls_not_distinct(self) -> bool {
+        self.index_attribute.nulls_not_distinct == Some(true)
+    }
+
+    /// Whether the `nullsNotDistinct` argument is present, whatever its value.
+    pub fn has_nulls_not_distinct_argument(self) -> bool {
+        self.index_attribute.nulls_not_distinct.is_some()
+    }
+
     /// The raw SQL predicate for partial indexes.
     pub fn where_clause(self) -> Option<&'db str> {
         match &self.index_attribute.where_clause {

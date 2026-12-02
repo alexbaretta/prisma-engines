@@ -56,5 +56,9 @@ pub(super) fn render(index: IndexPair<'_>) -> renderer::IndexDefinition<'_> {
         definition.where_clause(predicate);
     }
 
+    if index.nulls_not_distinct() {
+        definition.nulls_not_distinct();
+    }
+
     definition
 }

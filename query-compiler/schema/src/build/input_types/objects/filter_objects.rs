@@ -122,7 +122,8 @@ pub(crate) fn where_unique_object_type(ctx: &'_ QuerySchema, model: Model) -> In
                     .fields()
                     .map(|f| ScalarFieldRef::from((model.dm.clone(), f)))
                     .collect();
-                let typ = compound_field_unique_object_type(ctx, &model, index.name(), fields);
+                let typ =
+                    compound_field_unique_object_type(ctx, &model, index.name(), fields, index.nulls_not_distinct());
                 let name = compound_index_field_name(index);
 
                 (name, typ)
@@ -138,18 +139,33 @@ pub(crate) fn where_unique_object_type(ctx: &'_ QuerySchema, model: Model) -> In
             .map(|pk| {
                 let name = compound_id_field_name(pk);
                 let fields = model.fields().id_fields().unwrap().collect();
-                let typ = compound_field_unique_object_type(ctx, &model, pk.name(), fields);
+                let typ = compound_field_unique_object_type(ctx, &model, pk.name(), fields, false);
 
                 (name, typ)
             });
+        // Prisma Lossless fork (H-8): a single-field `@@unique(nullsNotDistinct: true)` holds at
+        // most one NULL, so the field may be looked up by null.
+        let nulls_not_distinct_fields: Vec<_> = ctx
+            .internal_data_model
+            .walk(model.id)
+            .indexes()
+            .filter(|index| index.is_unique() && index.nulls_not_distinct())
+            .filter(|index| index.fields().len() == 1)
+            .filter_map(|index| index.fields().next()?.as_scalar_field())
+            .map(|field| query_structure::ScalarFieldId::InModel(field.id))
+            .collect();
         let mut fields: Vec<InputField<'_>> = unique_fields
             .into_iter()
             .map(|f| {
                 let sf = f.as_scalar().unwrap();
                 let name = sf.borrowed_name(&ctx.internal_data_model.schema);
                 let typ = map_scalar_input_type_for_field(ctx, sf);
+                let nullable = !sf.is_required() && nulls_not_distinct_fields.contains(&sf.id);
 
-                simple_input_field(name, typ, None).optional().parameterizable()
+                simple_input_field(name, typ, None)
+                    .optional()
+                    .nullable_if(nullable)
+                    .parameterizable()
             })
             .collect();
 
@@ -199,12 +215,15 @@ pub(crate) fn where_unique_object_type(ctx: &'_ QuerySchema, model: Model) -> In
     input_object
 }
 
-/// Generates an input object type for a compound field.
+/// Generates an input object type for a compound field. With `nulls_not_distinct` (Prisma
+/// Lossless fork, H-8: a PostgreSQL `NULLS NOT DISTINCT` unique index) the optional fields accept
+/// null, since the index holds at most one row per value including NULLs.
 fn compound_field_unique_object_type<'a>(
     ctx: &'a QuerySchema,
     model: &Model,
     alias: Option<&str>,
     from_fields: Vec<ScalarFieldRef>,
+    nulls_not_distinct: bool,
 ) -> InputObjectType<'a> {
     let ident = Identifier::new_prisma(format!(
         "{}{}CompoundUniqueInput",
@@ -221,8 +240,11 @@ fn compound_field_unique_object_type<'a>(
             .map(|field| {
                 let name = field.name().to_owned();
                 let typ = map_scalar_input_type_for_field(ctx, &field);
+                let nullable = nulls_not_distinct && !field.is_required();
 
-                simple_input_field(name, typ, None).parameterizable()
+                simple_input_field(name, typ, None)
+                    .nullable_if(nullable)
+                    .parameterizable()
             })
             .collect()
     });

@@ -1,0 +1,17 @@
+datasource db {
+  provider = "postgresql"
+}
+
+model A {
+  id Int     @id
+  a  Int
+  b  String?
+
+  @@index([a, b], nullsNotDistinct: true)
+}
+// [1;91merror[0m: [1mNo such argument.[0m
+//   [1;94m-->[0m  [4mschema.prisma:10[0m
+// [1;94m   | [0m
+// [1;94m 9 | [0m
+// [1;94m10 | [0m  @@index([a, b], [1;91mnullsNotDistinct: true[0m)
+// [1;94m   | [0m

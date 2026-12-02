@@ -602,6 +602,9 @@ fn model_unique(data: &mut ModelAttributes, model_id: crate::ModelId, ctx: &mut 
     index_attribute.mapped_name = mapped_name;
     index_attribute.clustered = validate_clustering_setting(ctx);
     index_attribute.where_clause = parse_where_clause(model_id, ctx);
+    index_attribute.nulls_not_distinct = ctx
+        .visit_optional_arg("nullsNotDistinct")
+        .and_then(|value| coerce::boolean(value, ctx.diagnostics));
 
     data.ast_indexes.push((current_attribute_id.1, index_attribute));
 }

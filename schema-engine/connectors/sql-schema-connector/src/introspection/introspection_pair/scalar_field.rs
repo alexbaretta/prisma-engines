@@ -205,6 +205,7 @@ impl<'a> ScalarFieldPair<'a> {
                     .indexes()
                     .filter(|i| i.is_unique())
                     .filter(|i| i.columns().len() == 1)
+                    .filter(|i| !self.context.index_nulls_not_distinct(i.id))
                     .find(|i| i.contains_column(table_col.id));
 
                 next.map(move |next| {

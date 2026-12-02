@@ -657,6 +657,10 @@ async fn describe_schema_with(
     if circumstances.contains(Circumstances::CanPartitionTables) {
         describer_circumstances |= describer::Circumstances::CanPartitionTables;
     }
+
+    if circumstances.contains(Circumstances::CanNullsNotDistinct) {
+        describer_circumstances |= describer::Circumstances::CanNullsNotDistinct;
+    }
     let namespaces_vec = Namespaces::to_vec(namespaces, schema);
     let namespaces_str: Vec<&str> = namespaces_vec.iter().map(AsRef::as_ref).collect();
 
@@ -734,6 +738,8 @@ pub(crate) enum Circumstances {
     IsCockroachDb,
     CockroachWithPostgresNativeTypes, // FIXME: we should really break and remove this
     CanPartitionTables,
+    /// Prisma Lossless fork (H-8): PostgreSQL 15+ has `NULLS NOT DISTINCT` unique indexes.
+    CanNullsNotDistinct,
 }
 
 async fn setup_connection(
@@ -783,6 +789,10 @@ async fn setup_connection(
                     .map_err(imp::quaint_error_mapper(params))?;
             } else if version_num >= 100000 {
                 circumstances |= Circumstances::CanPartitionTables;
+            }
+
+            if !db_is_cockroach && version_num >= 150000 {
+                circumstances |= Circumstances::CanNullsNotDistinct;
             }
         }
         None => {

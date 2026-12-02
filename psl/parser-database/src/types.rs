@@ -580,6 +580,8 @@ pub(crate) struct IndexAttribute {
     pub(crate) algorithm: Option<IndexAlgorithm>,
     pub(crate) clustered: Option<bool>,
     pub(crate) where_clause: Option<WhereClause>,
+    /// Prisma Lossless fork (H-8): `@@unique(nullsNotDistinct: true)`.
+    pub(crate) nulls_not_distinct: Option<bool>,
 }
 
 impl IndexAttribute {

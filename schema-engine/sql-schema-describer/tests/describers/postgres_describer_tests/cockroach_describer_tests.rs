@@ -536,6 +536,7 @@ fn cockroachdb_22_2_sequences_must_work(api: TestApi) {
             constraint_options: {},
             table_options: [],
             exclude_constraints: [],
+            nulls_not_distinct_indexes: [],
             sequences: [
                 Sequence {
                     namespace_id: NamespaceId(

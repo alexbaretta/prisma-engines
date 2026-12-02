@@ -43,6 +43,11 @@ impl<'a> IndexDefinition<'a> {
         self.0.push_param(("map", Text::new(map)));
     }
 
+    /// Prisma Lossless fork (H-8): `nullsNotDistinct: true`.
+    pub fn nulls_not_distinct(&mut self) {
+        self.0.push_param(("nullsNotDistinct", Constant::new_no_validate(true)));
+    }
+
     /// Defines the `clustered` argument inside the attribute.
     pub fn clustered(&mut self, clustered: bool) {
         self.0.push_param(("clustered", Constant::new_no_validate(clustered)));

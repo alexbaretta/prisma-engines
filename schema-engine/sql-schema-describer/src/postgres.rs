@@ -104,6 +104,8 @@ pub enum Circumstances {
     Cockroach,
     CockroachWithPostgresNativeTypes, // TODO: this is a temporary workaround
     CanPartitionTables,
+    /// Prisma Lossless fork (H-8): `pg_index.indnullsnotdistinct` exists (PostgreSQL 15+).
+    CanNullsNotDistinct,
 }
 
 pub struct SqlSchemaDescriber<'a> {
@@ -148,6 +150,8 @@ pub struct PostgresSchemaExt {
     pub constraint_options: HashMap<Constraint, BitFlags<ConstraintOption>>,
     pub table_options: Vec<BTreeMap<String, String>>,
     pub exclude_constraints: Vec<(TableId, String)>,
+    /// Prisma Lossless fork (H-8): unique indexes created `NULLS NOT DISTINCT`.
+    pub nulls_not_distinct_indexes: Vec<IndexId>,
     /// The schema's sequences.
     pub sequences: Vec<Sequence>,
     /// The extensions included in the schema(s).
@@ -161,6 +165,11 @@ impl PostgresSchemaExt {
             Ok(i) => self.indexes[i].1,
             Err(_) => Default::default(),
         }
+    }
+
+    /// Prisma Lossless fork (H-8): whether the unique index treats NULLs as equal.
+    pub fn index_nulls_not_distinct(&self, index_id: IndexId) -> bool {
+        self.nulls_not_distinct_indexes.contains(&index_id)
     }
 
     pub fn get_opclass(&self, index_field_id: IndexColumnId) -> Option<&SQLOperatorClass> {
@@ -1221,8 +1230,13 @@ impl<'a> SqlSchemaDescriber<'a> {
         sql_schema: &mut SqlSchema,
     ) -> DescriberResult<()> {
         let namespaces = &sql_schema.namespaces;
-        let sql = include_str!("postgres/indexes_query.sql");
-        let rows = self.conn.query_raw(sql, &[Value::array(namespaces)]).await?;
+        let nulls_not_distinct = if self.circumstances.contains(Circumstances::CanNullsNotDistinct) {
+            "indnullsnotdistinct"
+        } else {
+            "false"
+        };
+        let sql = include_str!("postgres/indexes_query.sql").replace("{nulls_not_distinct}", nulls_not_distinct);
+        let rows = self.conn.query_raw(&sql, &[Value::array(namespaces)]).await?;
 
         let mut result_rows = Vec::new();
         let mut index_rows = rows.into_iter().peekable();
@@ -1471,6 +1485,10 @@ fn index_from_row(
                     None => sql_schema.push_index(table_id, index_name),
                 }
             };
+
+            if is_unique && !is_primary_key && row.get_bool("nulls_not_distinct") == Some(true) {
+                pg_ext.nulls_not_distinct_indexes.push(index_id);
+            }
 
             if is_primary_key || is_unique {
                 let mut constraint_options = BitFlags::empty();

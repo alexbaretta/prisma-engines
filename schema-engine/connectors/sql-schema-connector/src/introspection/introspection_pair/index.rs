@@ -172,8 +172,21 @@ impl<'a> IndexPair<'a> {
         }
     }
 
+    /// Prisma Lossless fork (H-8): a PostgreSQL unique index created `NULLS NOT DISTINCT`.
+    pub(crate) fn nulls_not_distinct(self) -> bool {
+        match self.next {
+            Some(next) => self.context.index_nulls_not_distinct(next.id),
+            None => self.previous.is_some_and(|prev| prev.nulls_not_distinct()),
+        }
+    }
+
     fn defined_in_a_field(self) -> bool {
         if !matches!(self.index_type(), sql::IndexType::Unique) {
+            return false;
+        }
+
+        // `nullsNotDistinct` is an argument of `@@unique` only.
+        if self.nulls_not_distinct() {
             return false;
         }
 

@@ -5,6 +5,7 @@ WITH rawindex AS (
         indisunique,
         indisprimary,
         indpred,
+        {nulls_not_distinct} AS nullsnotdistinct,
         unnest(indkey) AS indkeyid,
         generate_subscripts(indkey, 1) AS indkeyidx,
         unnest(indclass) AS indclass,
@@ -34,7 +35,8 @@ SELECT
         AS nulls_first,
     pc.condeferrable AS condeferrable,
     pc.condeferred AS condeferred,
-    pg_get_expr(rawindex.indpred, rawindex.indrelid) AS predicate
+    pg_get_expr(rawindex.indpred, rawindex.indrelid) AS predicate,
+    rawindex.nullsnotdistinct AS nulls_not_distinct
 FROM
     rawindex
     INNER JOIN pg_class AS tableinfo ON tableinfo.oid = rawindex.indrelid

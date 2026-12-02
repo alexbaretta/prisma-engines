@@ -386,6 +386,7 @@ impl SqlRenderer for PostgresRenderer {
                 })
                 .collect(),
             where_clause: index.predicate().map(|p| p.into()),
+            nulls_not_distinct: pg_ext.index_nulls_not_distinct(index.id),
         }
         .to_string()
     }

@@ -1,0 +1,21 @@
+generator client {
+  provider        = "prisma-client"
+  previewFeatures = ["views"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+view V {
+  a Int
+  b String?
+
+  @@unique([a, b], nullsNotDistinct: true)
+}
+// [1;91merror[0m: [1mError validating: @@unique annotations on views are not backed by unique indexes in the database and cannot be nullsNotDistinct.[0m
+//   [1;94m-->[0m  [4mschema.prisma:14[0m
+// [1;94m   | [0m
+// [1;94m13 | [0m
+// [1;94m14 | [0m  [1;91m@@unique([a, b], nullsNotDistinct: true)[0m
+// [1;94m   | [0m
