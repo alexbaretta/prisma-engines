@@ -62,6 +62,11 @@ pub struct Generator {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub documentation: Option<String>,
 
+    /// Prisma Lossless fork (feature G): a client generator's relation load settings, parsed from
+    /// `relationLoadStrategy` and `strictRelationLoadStrategy` (which also stay in `config`).
+    #[serde(skip)]
+    pub relation_load: super::RelationLoadSettings,
+
     #[serde(skip)]
     pub span: Span,
 }

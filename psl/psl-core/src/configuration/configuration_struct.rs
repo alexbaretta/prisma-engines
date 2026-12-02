@@ -55,6 +55,31 @@ impl Configuration {
             .unwrap_or(usize::MAX)
     }
 
+    /// Prisma Lossless fork (feature G): the relation load settings of the schema's client
+    /// generators. Client generators that set them must agree; others are ignored.
+    pub fn relation_load_settings(&self) -> Result<super::RelationLoadSettings, DatamodelError> {
+        let mut settings = self
+            .generators
+            .iter()
+            .filter(|generator| super::is_client_provider(generator.provider.value.as_deref()))
+            .filter(|generator| generator.relation_load != super::RelationLoadSettings::default());
+
+        let Some(first) = settings.next() else {
+            return Ok(super::RelationLoadSettings::default());
+        };
+
+        match settings.find(|other| other.relation_load != first.relation_load) {
+            None => Ok(first.relation_load),
+            Some(other) => Err(DatamodelError::new_validation_error(
+                &format!(
+                    "The client generators `{}` and `{}` set different `relationLoadStrategy` or `strictRelationLoadStrategy` values; one schema has one setting.",
+                    first.name, other.name
+                ),
+                other.span,
+            )),
+        }
+    }
+
     pub fn preview_features(&self) -> BitFlags<PreviewFeature> {
         self.generators.iter().fold(BitFlags::empty(), |acc, generator| {
             acc | generator.preview_features.unwrap_or_default()

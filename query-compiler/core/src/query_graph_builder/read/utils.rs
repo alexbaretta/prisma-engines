@@ -278,11 +278,12 @@ pub(crate) fn get_relation_load_strategy(
             Some(RelationLoadStrategy::Query) => Ok(RelationLoadStrategy::Query),
             // Or requested strategy is `Join`.
             Some(RelationLoadStrategy::Join) => Ok(RelationLoadStrategy::Join),
-            // or there's none selected, in which case we check for an envar else `Join`.
-            None => match *DEFAULT_RELATION_LOAD_STRATEGY {
-                Some(rls) => Ok(rls),
-                None => Ok(RelationLoadStrategy::Join),
-            },
+            // or there's none selected: the client generator's `relationLoadStrategy` (Prisma Lossless
+            // fork, feature G), then the env var (an engine test knob), else `Join`.
+            None => Ok(query_schema
+                .default_relation_load_strategy()
+                .or(*DEFAULT_RELATION_LOAD_STRATEGY)
+                .unwrap_or(RelationLoadStrategy::Join)),
         },
         // Connector supports `Join` strategy but database version does not...
         JoinStrategySupport::UnsupportedDbVersion => match requested_strategy {

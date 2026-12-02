@@ -85,6 +85,12 @@ impl QueryCompiler {
             CONNECTOR_REGISTRY,
             &NoExtensionTypes,
         ));
+        // Prisma Lossless fork (feature G): client generators that disagree on the relation load
+        // settings are refused here (psl validation is skipped above).
+        schema
+            .configuration
+            .relation_load_settings()
+            .map_err(|error| wasm_bindgen::JsError::new(error.message()))?;
         let schema = Arc::new(
             schema::build(schema, true).with_db_version_supports_join_strategy(connection_info.supports_relation_joins),
         );

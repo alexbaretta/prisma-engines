@@ -1,7 +1,10 @@
 use crate::{
     ast::WithSpan,
     common::{FeatureMapWithProvider, PreviewFeature, RenamedFeature},
-    configuration::{Generator, GeneratorConfigValue, StringFromEnvVar},
+    configuration::{
+        Generator, GeneratorConfigValue, RELATION_LOAD_STRATEGY_KEY, RelationLoadSettings,
+        STRICT_RELATION_LOAD_STRATEGY_KEY, StringFromEnvVar, is_client_provider, parse_relation_load_settings,
+    },
     diagnostics::*,
 };
 use enumflags2::BitFlags;
@@ -99,6 +102,22 @@ fn lift_generator(
         .and_then(|v| coerce_array(v, &coerce::string, diagnostics).map(|arr| (arr, v.span())))
         .map(|(arr, span)| parse_and_validate_preview_features(arr, feature_map_with_provider, span, diagnostics));
 
+    // Prisma Lossless fork (feature G): a client generator's relation load settings.
+    let relation_load = if is_client_provider(provider.value.as_deref()) {
+        let mut errors = Vec::new();
+        let settings = parse_relation_load_settings(
+            args.get(RELATION_LOAD_STRATEGY_KEY).copied(),
+            args.get(STRICT_RELATION_LOAD_STRATEGY_KEY).copied(),
+            preview_features.unwrap_or_default(),
+            ast_generator.span,
+            &mut errors,
+        );
+        errors.into_iter().for_each(|error| diagnostics.push_error(error));
+        settings
+    } else {
+        RelationLoadSettings::default()
+    };
+
     let config = args
         .into_iter()
         .map(|(key, value)| -> Option<_> {
@@ -117,6 +136,7 @@ fn lift_generator(
         preview_features,
         config,
         documentation: ast_generator.documentation().map(String::from),
+        relation_load,
         span: ast_generator.span,
     })
 }

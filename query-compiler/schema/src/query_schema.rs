@@ -43,6 +43,9 @@ pub struct QuerySchema {
     /// whether the database supports the join strategy (eg: database version).
     // Hack: Ideally, this shoud be known statically and live in the PSL connector entirely.
     join_strategy_support: JoinStrategySupport,
+
+    /// Prisma Lossless fork (feature G): the client generator's relation load settings.
+    relation_load: psl::RelationLoadSettings,
 }
 
 impl QuerySchema {
@@ -53,6 +56,12 @@ impl QuerySchema {
         internal_data_model: InternalDataModel,
     ) -> Self {
         let relation_mode = internal_data_model.schema.relation_mode();
+        // Validated by psl (`prisma validate`, `generate`) and checked by the compiler's constructor.
+        let relation_load = internal_data_model
+            .schema
+            .configuration
+            .relation_load_settings()
+            .unwrap_or_else(|error| panic!("{}", error.message()));
 
         let mut query_schema = QuerySchema {
             preview_features,
@@ -64,6 +73,7 @@ impl QuerySchema {
             relation_mode,
             mutation_fields: Default::default(),
             query_fields: Default::default(),
+            relation_load,
             join_strategy_support: if preview_features.contains(PreviewFeature::RelationJoins)
                 && can_support_relation_load_strategy()
             {
@@ -115,6 +125,21 @@ impl QuerySchema {
     /// Returns whether the loaded connector supports the join strategy.
     pub fn can_resolve_relation_with_joins(&self) -> bool {
         !matches!(self.join_strategy_support(), JoinStrategySupport::No)
+    }
+
+    /// Prisma Lossless fork (feature G): the strategy of a query that does not choose one, as set in
+    /// the client generator block (`relationLoadStrategy`).
+    pub fn default_relation_load_strategy(&self) -> Option<query_structure::RelationLoadStrategy> {
+        self.relation_load.default_strategy.map(|strategy| match strategy {
+            psl::DefaultRelationLoadStrategy::Query => query_structure::RelationLoadStrategy::Query,
+            psl::DefaultRelationLoadStrategy::Join => query_structure::RelationLoadStrategy::Join,
+        })
+    }
+
+    /// Prisma Lossless fork (feature G): whether an explicit `join` must run as one SQL statement
+    /// without an in-memory step (`strictRelationLoadStrategy`).
+    pub fn strict_relation_load_strategy(&self) -> bool {
+        self.relation_load.strict
     }
 
     /// Returns whether the database version of the loaded connector supports the join strategy.

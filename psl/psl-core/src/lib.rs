@@ -19,7 +19,8 @@ use std::sync::Arc;
 pub use crate::{
     common::{ALL_PREVIEW_FEATURES, FeatureMapWithProvider, PreviewFeature, PreviewFeatures},
     configuration::{
-        Configuration, Datasource, DatasourceConnectorData, Generator, GeneratorConfigValue, StringFromEnvVar,
+        Configuration, Datasource, DatasourceConnectorData, DefaultRelationLoadStrategy, Generator,
+        GeneratorConfigValue, RelationLoadSettings, StringFromEnvVar,
     },
     reformat::{reformat, reformat_multiple, reformat_validated_schema_into_single},
 };
@@ -68,6 +69,7 @@ pub fn validate(
     let mut diagnostics = Diagnostics::new();
     let db = ParserDatabase::new_single_file(file, &mut diagnostics, extension_types);
     let configuration = validate_configuration(db.ast_assert_single(), &mut diagnostics, connectors);
+    validate_relation_load_settings(&configuration, &mut diagnostics);
     let datasources = &configuration.datasources;
     let out = validate::validate(
         db,
@@ -107,6 +109,7 @@ pub fn validate_multi_file(
 
         configuration.extend(new_config);
     }
+    validate_relation_load_settings(&configuration, &mut diagnostics);
 
     let datasources = &configuration.datasources;
     let out = validate::validate(
@@ -184,8 +187,17 @@ pub fn error_tolerant_parse_configuration(
         let out = validate_configuration(ast, &mut diagnostics, connectors);
         configuration.extend(out);
     }
+    validate_relation_load_settings(&configuration, &mut diagnostics);
 
     (asts, configuration, diagnostics)
+}
+
+/// Prisma Lossless fork (feature G): the schema's client generators agree on their relation load
+/// settings (checked once all files are loaded).
+fn validate_relation_load_settings(configuration: &Configuration, diagnostics: &mut Diagnostics) {
+    if let Err(error) = configuration.relation_load_settings() {
+        diagnostics.push_error(error);
+    }
 }
 
 fn validate_configuration(
