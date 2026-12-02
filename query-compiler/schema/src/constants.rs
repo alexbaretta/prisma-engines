@@ -23,6 +23,8 @@ pub mod args {
     pub const UNNEST: &str = "unnest";
     /// Prisma Lossless fork (H-4).
     pub const ELEMENT_PATH: &str = "elementPath";
+    /// Prisma Lossless fork (H-12 P1).
+    pub const METRICS: &str = "metrics";
     pub const HAVING: &str = "having";
 
     pub const DISTINCT: &str = "distinct";
@@ -129,6 +131,8 @@ pub mod filters {
     pub const HAS_NO_KEY: &str = "has_no_key";
     // Prisma Lossless fork (H-6): substring match over JSON array elements (PostgreSQL).
     pub const ARRAY_ELEMENT_CONTAINS: &str = "array_element_contains";
+    // Prisma Lossless fork (H-12 P1): some element of a JSON array has a value in a list (PostgreSQL).
+    pub const ARRAY_SOME: &str = "arraySome";
     pub const JSON_TYPE: &str = "json_type";
 }
 
@@ -142,6 +146,8 @@ pub mod aggregations {
     pub const UNDERSCORE_ELEMENT_COUNT: &str = "_elementCount";
     /// Prisma Lossless fork (H-4).
     pub const UNDERSCORE_ELEMENT_SUM: &str = "_elementSum";
+    /// Prisma Lossless fork (H-12 P1).
+    pub const UNDERSCORE_METRICS: &str = "_metrics";
 
     pub const COUNT: &str = "count";
     pub const AVG: &str = "avg";
@@ -198,4 +204,18 @@ pub mod deprecation {}
 pub mod load_strategy {
     pub const JOIN: &str = "join";
     pub const QUERY: &str = "query";
+}
+
+/// Prisma Lossless fork (H-12 P1): the fields of a `metrics` entry and of the `arraySome` filter.
+pub mod metrics {
+    pub const COUNT: &str = "count";
+    pub const SUM: &str = "sum";
+    pub const ELEMENT_SUM: &str = "elementSum";
+    pub const WHERE: &str = "where";
+    pub const FIELD: &str = "field";
+    pub const PATH: &str = "path";
+    pub const ARRAY_PATH: &str = "arrayPath";
+    pub const VALUE_PATH: &str = "valuePath";
+    pub const ELEMENT_WHERE: &str = "elementWhere";
+    pub const IN: &str = "in";
 }

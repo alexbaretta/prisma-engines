@@ -16,6 +16,11 @@ pub enum ResultNode {
         db_name: Cow<'static, str>,
         field_type: FieldType,
     },
+    /// Prisma Lossless fork (H-12 P1): an array of differently typed values (`_metrics`), each mapped
+    /// by its own node.
+    Tuple {
+        elements: Vec<ResultNode>,
+    },
 }
 
 #[derive(Debug, Serialize)]

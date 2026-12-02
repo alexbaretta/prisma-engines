@@ -320,6 +320,7 @@ where
                 .text(field_type.to_string())
                 .append(self.space())
                 .append(self.field_name(db_name).parens()),
+            ResultNode::Tuple { elements } => self.tuple(elements.iter().map(|element| self.data_map_node(element))),
         }
     }
 

@@ -134,8 +134,12 @@ impl GroupByBuilder {
                 AggregationSelection::Max(fields) => {
                     self.insert_groupings(fields, AggregationType::Max);
                 }
-                AggregationSelection::ElementCount(_) | AggregationSelection::ElementSum { .. } => {
-                    unreachable!("the query schema offers element aggregates (H-4) only on PostgreSQL")
+                AggregationSelection::ElementCount(_)
+                | AggregationSelection::ElementSum { .. }
+                | AggregationSelection::Metrics { .. } => {
+                    unreachable!(
+                        "the query schema offers element aggregates (H-4) and metrics (H-12 P1) only on PostgreSQL"
+                    )
                 }
                 AggregationSelection::Field(_) => (),
             }

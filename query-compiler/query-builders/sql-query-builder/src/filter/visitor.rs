@@ -1440,8 +1440,36 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
                 let has_key: Expression<'static> = expr_json.clone().compare_raw("?", json_key(key)).into();
                 json_object_guard(has_key, expr_json, reverse)
             }
-            (ConditionValue::FieldRef(_), JsonTargetType::Key | JsonTargetType::ArrayElement) => {
+            (
+                ConditionValue::FieldRef(_),
+                JsonTargetType::Key | JsonTargetType::ArrayElement | JsonTargetType::ArraySome { .. },
+            ) => {
                 unreachable!("the query schema offers the key and array element filters with values only")
+            }
+            // Prisma Lossless fork (H-12 P1): arraySome, some element's text at a path is in a list.
+            // As array_element_contains (H-6): under NOT, arrays without such an element match;
+            // other values match neither.
+            (ConditionValue::Value(values), JsonTargetType::ArraySome { value_path }) => {
+                let PrismaValue::List(values) = values else {
+                    unreachable!("arraySome carries its `in` list")
+                };
+                let values = values
+                    .into_iter()
+                    .map(|value| match value {
+                        PrismaValue::String(value) => value,
+                        _ => unreachable!("arraySome compares with strings"),
+                    })
+                    .collect();
+                let matches = json_array_elements_some(expr_json.clone(), JsonElementMatch::new(value_path, values));
+                if reverse {
+                    ConditionTree::single(matches)
+                        .or(expr_json.json_type_not_equals(JsonType::Array))
+                        .into()
+                } else {
+                    ConditionTree::single(matches)
+                        .and(expr_json.json_type_equals(JsonType::Array))
+                        .into()
+                }
             }
             // Prisma Lossless fork (H-6): array_element_contains, a substring of an array element's text
             (ConditionValue::Value(value), JsonTargetType::ArrayElement) => {
@@ -1512,7 +1540,13 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
         let (expr_json, expr_string) = self;
         match (value, target_type) {
             (ConditionValue::DbClock(_), _) => unreachable!("the query schema offers the clock only for comparisons"),
-            (_, JsonTargetType::Object | JsonTargetType::Key | JsonTargetType::ArrayElement) => {
+            (
+                _,
+                JsonTargetType::Object
+                | JsonTargetType::Key
+                | JsonTargetType::ArrayElement
+                | JsonTargetType::ArraySome { .. },
+            ) => {
                 unreachable!("object containment and key filters have no starts_with or ends_with form")
             }
             // string_starts_with (value)
@@ -1589,7 +1623,13 @@ impl JsonFilterExt for (Expression<'static>, Expression<'static>) {
 
         match (value, target_type) {
             (ConditionValue::DbClock(_), _) => unreachable!("the query schema offers the clock only for comparisons"),
-            (_, JsonTargetType::Object | JsonTargetType::Key | JsonTargetType::ArrayElement) => {
+            (
+                _,
+                JsonTargetType::Object
+                | JsonTargetType::Key
+                | JsonTargetType::ArrayElement
+                | JsonTargetType::ArraySome { .. },
+            ) => {
                 unreachable!("object containment and key filters have no starts_with or ends_with form")
             }
             // string_ends_with (value)

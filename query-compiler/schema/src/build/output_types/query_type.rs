@@ -145,8 +145,10 @@ fn plain_aggregation_field(ctx: &QuerySchema, model: Model) -> OutputField<'_> {
         format!("aggregate{}", model.name()),
         move || {
             let element_path = arguments::element_path_argument(ctx, &cloned_model);
+            let metrics = arguments::metrics_argument(ctx, &cloned_model);
             let mut args = arguments::ManyRecordsSelectionArgumentsBuilder::new(ctx, cloned_model).build();
             args.extend(element_path);
+            args.extend(metrics);
             args
         },
         OutputType::object(aggregation::plain::aggregation_object_type(ctx, model)),

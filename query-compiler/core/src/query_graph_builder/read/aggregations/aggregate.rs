@@ -7,6 +7,10 @@ pub(crate) fn aggregate(mut field: ParsedField<'_>, model: Model) -> QueryGraphB
         .arguments
         .lookup(schema::constants::args::ELEMENT_PATH)
         .map(|arg| arg.value);
+    let metrics_arg = field
+        .arguments
+        .lookup(schema::constants::args::METRICS)
+        .map(|arg| arg.value);
     let name = field.name;
     let alias = field.alias;
     let model = model;
@@ -29,6 +33,7 @@ pub(crate) fn aggregate(mut field: ParsedField<'_>, model: Model) -> QueryGraphB
         .map(|field| resolve_query(field, &model, true))
         .collect::<QueryGraphBuilderResult<_>>()?;
     apply_element_paths(&mut selectors, element_path)?;
+    metrics::apply_metrics(&mut selectors, metrics_arg, &args, &model)?;
 
     Ok(ReadQuery::AggregateRecordsQuery(AggregateRecordsQuery {
         name,

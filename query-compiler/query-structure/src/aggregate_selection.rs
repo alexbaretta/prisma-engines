@@ -3,7 +3,7 @@ use std::{borrow::Cow, slice};
 use itertools::Either;
 use psl::schema_ast::ast::FieldArity;
 
-use crate::{InternalDataModelRef, ScalarFieldRef, Type, TypeIdentifier, Zipper};
+use crate::{Filter, InternalDataModelRef, ScalarFieldRef, Type, TypeIdentifier, Zipper};
 
 /// Selections for aggregation queries.
 #[derive(Debug, Clone)]
@@ -43,6 +43,71 @@ pub enum AggregationSelection {
         fields: Vec<ScalarFieldRef>,
         element_paths: Vec<Vec<String>>,
     },
+
+    /// Prisma Lossless fork (H-12 P1): the `_metrics` tuple, one value per entry of the `metrics`
+    /// argument, each with its own `FILTER` condition (PostgreSQL only). Empty until the argument is
+    /// applied.
+    Metrics {
+        metrics: Vec<Metric>,
+        dm: InternalDataModelRef,
+    },
+}
+
+/// Prisma Lossless fork (H-12 P1): one entry of `_metrics`.
+#[derive(Debug, Clone)]
+pub struct Metric {
+    /// The metric's index in `metrics`, as text: its column alias suffix.
+    pub position: String,
+    pub kind: MetricKind,
+    /// The metric's own condition (`FILTER (WHERE ...)`), on top of the statement's `where`.
+    pub filter: Option<Filter>,
+}
+
+/// Prisma Lossless fork (H-12 P1): what a [`Metric`] computes.
+#[derive(Debug, Clone)]
+pub enum MetricKind {
+    /// The number of matching rows (`bigint`, never null).
+    Count,
+    /// The exact (`numeric`) sum of an `Int`, `BigInt` or `Decimal` field, or of the scalar JSON value
+    /// at `json_path` of a `Json` field; null when no row contributes.
+    Sum {
+        field: ScalarFieldRef,
+        json_path: Option<Vec<String>>,
+    },
+    /// Per row, the exact sum of the value at `value_path` over the elements of the JSON array at
+    /// `array_path` of a `Json` field (only the elements matching `element_match`), summed over the
+    /// rows; null when no row contributes.
+    ElementSum {
+        field: ScalarFieldRef,
+        array_path: Vec<String>,
+        value_path: Vec<String>,
+        element_match: Option<MetricElementMatch>,
+    },
+}
+
+/// Prisma Lossless fork (H-12 P1): the array elements whose text at `value_path` is in `values`.
+#[derive(Debug, Clone)]
+pub struct MetricElementMatch {
+    pub value_path: Vec<String>,
+    pub values: Vec<String>,
+}
+
+impl MetricKind {
+    /// The type of the metric's value: `BigInt` for a count, `Decimal` for the sums.
+    pub fn type_identifier(&self) -> TypeIdentifier {
+        match self {
+            MetricKind::Count => TypeIdentifier::BigInt,
+            MetricKind::Sum { .. } | MetricKind::ElementSum { .. } => TypeIdentifier::Decimal,
+        }
+    }
+
+    /// A count is never null; a sum is null when no row contributes.
+    pub fn arity(&self) -> FieldArity {
+        match self {
+            MetricKind::Count => FieldArity::Required,
+            MetricKind::Sum { .. } | MetricKind::ElementSum { .. } => FieldArity::Optional,
+        }
+    }
 }
 
 impl AggregationSelection {
@@ -77,7 +142,7 @@ impl AggregationSelection {
                 |_| FieldArity::Required,
             )),
 
-            AggregationSelection::Count { all, fields } => Either::Right(
+            AggregationSelection::Count { all, fields } => Either::Right(Either::Left(
                 self.map_field_types(fields, |_| TypeIdentifier::Int, |_| FieldArity::Required)
                     .chain(all.iter().map(|all| SelectionIdentifier {
                         field: SelectionField::All,
@@ -85,7 +150,16 @@ impl AggregationSelection {
                         typ: all.r#type(),
                         arity: all.arity(),
                     })),
-            ),
+            )),
+
+            AggregationSelection::Metrics { metrics, dm } => {
+                Either::Right(Either::Right(metrics.iter().map(|metric| SelectionIdentifier {
+                    field: SelectionField::Metric(metric),
+                    aggregation_name: self.aggregation_name(),
+                    typ: dm.clone().zip(metric.kind.type_identifier()),
+                    arity: metric.kind.arity(),
+                })))
+            }
         }
     }
 
@@ -99,6 +173,7 @@ impl AggregationSelection {
             AggregationSelection::Max(_) => Some("_max"),
             AggregationSelection::ElementCount(_) => Some("_elementCount"),
             AggregationSelection::ElementSum { .. } => Some("_elementSum"),
+            AggregationSelection::Metrics { .. } => Some("_metrics"),
         }
     }
 
@@ -169,6 +244,8 @@ impl<'a> SelectionIdentifier<'a> {
 pub enum SelectionField<'a> {
     Scalar(&'a ScalarFieldRef),
     All,
+    /// Prisma Lossless fork (H-12 P1): an entry of `_metrics`, named by its position.
+    Metric(&'a Metric),
 }
 
 impl<'a> SelectionField<'a> {
@@ -176,6 +253,7 @@ impl<'a> SelectionField<'a> {
         match self {
             Self::Scalar(f) => f.name(),
             Self::All => "_all",
+            Self::Metric(m) => &m.position,
         }
     }
 
@@ -183,13 +261,14 @@ impl<'a> SelectionField<'a> {
         match self {
             Self::Scalar(f) => f.db_name(),
             Self::All => "_all",
+            Self::Metric(m) => &m.position,
         }
     }
 
     pub fn as_scalar(&self) -> Option<&'a ScalarFieldRef> {
         match self {
             Self::Scalar(f) => Some(f),
-            Self::All => None,
+            Self::All | Self::Metric(_) => None,
         }
     }
 }

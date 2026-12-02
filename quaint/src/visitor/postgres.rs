@@ -33,6 +33,33 @@ impl<'a> Postgres<'a> {
         "version()"
     }
 
+    /// Prisma Lossless fork (H-4, H-12 P1): `ARRAY[<segments>]::text[]`, a JSON path.
+    fn visit_text_array(&mut self, segments: Vec<Expression<'a>>) -> crate::Result<()> {
+        self.write("ARRAY[")?;
+        for (i, segment) in segments.into_iter().enumerate() {
+            if i > 0 {
+                self.write(",")?;
+            }
+            self.visit_expression(segment)?;
+        }
+        self.write("]::text[]")
+    }
+
+    /// Prisma Lossless fork (H-12 P1): `("__prisma_e"."v" #>> <path>) IN (<values>)` for the element
+    /// `"__prisma_e"."v"` of a scanned JSON array.
+    fn visit_json_element_match(&mut self, element_match: JsonElementMatch<'a>) -> crate::Result<()> {
+        self.write(r#"("__prisma_e"."v" #>> "#)?;
+        self.visit_text_array(element_match.path)?;
+        self.write(") IN (")?;
+        for (i, value) in element_match.values.into_iter().enumerate() {
+            if i > 0 {
+                self.write(",")?;
+            }
+            self.visit_expression(value)?;
+        }
+        self.write(")")
+    }
+
     fn visit_json_build_obj_expr(&mut self, expr: Expression<'a>) -> crate::Result<()> {
         match expr.kind() {
             ExpressionKind::Column(col) => match (col.type_family.as_ref(), col.native_type.as_deref()) {
@@ -188,18 +215,50 @@ impl<'a> Visitor<'a> for Postgres<'a> {
                 self.write(")), 0)")
             }
             JsonArrayElementsAggregateKind::Sum => {
-                self.write(r#"SUM((SELECT SUM(("__prisma_e"."v" #>> ARRAY["#)?;
-                for (i, segment) in exprs.enumerate() {
-                    if i > 0 {
-                        self.write(",")?;
-                    }
-                    self.visit_expression(segment)?;
-                }
-                self.write("]::text[])::numeric) FROM jsonb_array_elements(")?;
+                self.write(r#"SUM((SELECT SUM(("__prisma_e"."v" #>> "#)?;
+                self.visit_text_array(exprs.collect())?;
+                self.write(")::numeric) FROM jsonb_array_elements(")?;
                 guarded(self, array)?;
-                self.write(r#") AS "__prisma_e"("v")))"#)
+                self.write(r#") AS "__prisma_e"("v")"#)?;
+                if let Some(element_match) = aggregate.element_match {
+                    self.write(" WHERE ")?;
+                    self.visit_json_element_match(element_match)?;
+                }
+                self.write("))")
             }
         }
+    }
+
+    fn visit_aggregate_filter(&mut self, filter: AggregateFilter<'a>) -> visitor::Result {
+        self.visit_function(*filter.aggregate)?;
+        self.write(" FILTER (WHERE ")?;
+        self.visit_conditions(*filter.condition)?;
+        self.write(")")
+    }
+
+    fn visit_numeric_value(&mut self, value: NumericValue<'a>) -> visitor::Result {
+        let mut exprs = value.exprs.into_iter();
+        let Some(expr) = exprs.next() else {
+            unreachable!("a numeric value takes an expression")
+        };
+        self.write("(")?;
+        self.visit_expression(expr)?;
+        if value.json_path {
+            self.write(" #>> ")?;
+            self.visit_text_array(exprs.collect())?;
+        }
+        self.write(")::numeric")
+    }
+
+    fn visit_json_array_elements_some(&mut self, some: JsonArrayElementsSome<'a>) -> visitor::Result {
+        // As json_array_elements_like (H-6): scan NULL (no elements) unless the value is an array.
+        self.write("EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN JSONB_TYPEOF(")?;
+        self.visit_expression((*some.array).clone())?;
+        self.write(") = 'array' THEN ")?;
+        self.visit_expression(*some.array)?;
+        self.write(r#" END) AS "__prisma_e"("v") WHERE "#)?;
+        self.visit_json_element_match(some.element_match)?;
+        self.write(")")
     }
 
     fn visit_json_array_elements(&mut self, elements: JsonArrayElements<'a>) -> visitor::Result {

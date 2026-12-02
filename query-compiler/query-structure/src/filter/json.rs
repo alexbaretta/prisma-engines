@@ -12,6 +12,11 @@ pub enum JsonTargetType {
     /// Prisma Lossless fork (H-6): the text of a JSON array's elements; "contains" is a substring
     /// match on any element.
     ArrayElement,
+    /// Prisma Lossless fork (H-12 P1): the elements of a JSON array; "contains" (a list of strings)
+    /// holds when some element's text at `value_path` is in the list (`arraySome`).
+    ArraySome {
+        value_path: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, Eq, Hash, PartialEq)]

@@ -15,6 +15,7 @@ mod json_extract_array;
 mod json_unquote;
 mod lower;
 mod maximum;
+mod metrics;
 mod minimum;
 mod row_number;
 mod row_to_json;
@@ -42,6 +43,7 @@ pub(crate) use json_extract_array::*;
 pub use json_unquote::*;
 pub use lower::*;
 pub use maximum::*;
+pub use metrics::*;
 pub use minimum::*;
 pub use row_number::*;
 pub use row_to_json::*;
@@ -116,6 +118,12 @@ pub(crate) enum FunctionType<'a> {
     JsonArrayElements(JsonArrayElements<'a>),
     /// Prisma Lossless fork (H-4).
     JsonArrayElementsAggregate(JsonArrayElementsAggregate<'a>),
+    /// Prisma Lossless fork (H-12 P1).
+    AggregateFilter(AggregateFilter<'a>),
+    /// Prisma Lossless fork (H-12 P1).
+    NumericValue(NumericValue<'a>),
+    /// Prisma Lossless fork (H-12 P1).
+    JsonArrayElementsSome(JsonArrayElementsSome<'a>),
 }
 
 impl<'a> FunctionType<'a> {
@@ -144,7 +152,10 @@ impl<'a> FunctionType<'a> {
             Self::DateTrunc(f) => slice::from_ref(&f.expr),
             Self::JsonArrayElements(f) => slice::from_ref(&f.expr),
             Self::JsonArrayElementsAggregate(f) => &f.exprs,
+            Self::NumericValue(f) => &f.exprs,
+            Self::JsonArrayElementsSome(f) => slice::from_ref(&f.array),
             Self::RowToJson(_)
+            | Self::AggregateFilter(_)
             | Self::RowNumber(_)
             | Self::Average(_)
             | Self::Minimum(_)
@@ -190,7 +201,10 @@ impl<'a> FunctionType<'a> {
             | Self::JsonArrayElementsLike(_)
             | Self::DateTrunc(_)
             | Self::JsonArrayElements(_)
-            | Self::JsonArrayElementsAggregate(_) => return None,
+            | Self::JsonArrayElementsAggregate(_)
+            | Self::AggregateFilter(_)
+            | Self::NumericValue(_)
+            | Self::JsonArrayElementsSome(_) => return None,
         };
         Some(name)
     }

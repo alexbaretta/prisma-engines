@@ -559,6 +559,15 @@ fn json_filters(ctx: &'_ QuerySchema) -> impl Iterator<Item = InputField<'_>> {
                     .parameterizable(),
             );
         }
+        // Prisma Lossless fork (H-12 P1).
+        base.push(
+            input_field(
+                filters::ARRAY_SOME,
+                vec![InputType::object(json_array_some_input_type())],
+                None,
+            )
+            .optional(),
+        );
     }
 
     base.into_iter()
@@ -659,4 +668,20 @@ fn not_filter_field<'a>(
                 .parameterizable()
         }
     }
+}
+
+/// Prisma Lossless fork (H-12 P1): `arraySome: { arrayPath, valuePath, in }`, some element of the JSON
+/// array at `arrayPath` has its text at `valuePath` in `in`.
+fn json_array_some_input_type<'a>() -> InputObjectType<'a> {
+    use constants::metrics;
+    let mut input_object = init_input_object_type(Identifier::new_prisma("JsonArraySomeInput"));
+    input_object.set_fields(|| {
+        let strings = || InputType::list(InputType::string());
+        vec![
+            simple_input_field(metrics::ARRAY_PATH, strings(), None),
+            simple_input_field(metrics::VALUE_PATH, strings(), None),
+            simple_input_field(metrics::IN, strings(), None),
+        ]
+    });
+    input_object
 }

@@ -381,6 +381,44 @@ impl<'a> ScalarFilterParser<'a> {
                 json_path,
                 JsonTargetType::ArrayElement,
             )]),
+            // Prisma Lossless fork (H-12 P1): `arraySome: { arrayPath, valuePath, in }`; the array
+            // path is the filter's JSON path, so `path` is refused beside it.
+            filters::ARRAY_SOME => {
+                if json_path.is_some() {
+                    return Err(QueryGraphBuilderError::InputError(
+                        "`arraySome` takes its own `arrayPath` and cannot be combined with `path`.".to_owned(),
+                    ));
+                }
+                let mut some: ParsedInputMap<'_> = input.try_into()?;
+                let mut strings = |key: &str| -> QueryGraphBuilderResult<Vec<String>> {
+                    match some.swap_remove(key).map(PrismaValue::try_from).transpose()? {
+                        Some(PrismaValue::List(items)) => items
+                            .into_iter()
+                            .map(|item| match item {
+                                PrismaValue::String(s) => Ok(s),
+                                _ => Err(QueryGraphBuilderError::InputError(format!(
+                                    "`arraySome.{key}` must be a list of strings."
+                                ))),
+                            })
+                            .collect(),
+                        _ => unreachable!("the query schema requires `arraySome.{key}` as a list of strings"),
+                    }
+                };
+                let array_path = strings(schema::constants::metrics::ARRAY_PATH)?;
+                let value_path = strings(schema::constants::metrics::VALUE_PATH)?;
+                let values = strings(schema::constants::metrics::IN)?;
+                if values.is_empty() {
+                    return Err(QueryGraphBuilderError::InputError(
+                        "`arraySome.in` must not be empty.".to_owned(),
+                    ));
+                }
+                let values = PrismaValue::List(values.into_iter().map(PrismaValue::String).collect());
+                Ok(vec![field.json_contains(
+                    values,
+                    (!array_path.is_empty()).then_some(JsonFilterPath::Array(array_path)),
+                    JsonTargetType::ArraySome { value_path },
+                )])
+            }
             filters::HAS_NO_KEY => Ok(vec![Filter::not(vec![field.json_contains(
                 self.internal_as_condition_value(input, false, &TypeIdentifier::String)?,
                 json_path,

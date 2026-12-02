@@ -141,6 +141,30 @@ pub trait Visitor<'a> {
         .build())
     }
 
+    /// Prisma Lossless fork (H-12 P1): `FILTER (WHERE ...)` on an aggregate, PostgreSQL only.
+    fn visit_aggregate_filter(&mut self, _filter: AggregateFilter<'a>) -> Result {
+        Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+            "Aggregate metrics are supported only on PostgreSQL.".into(),
+        ))
+        .build())
+    }
+
+    /// Prisma Lossless fork (H-12 P1): a `numeric` value, PostgreSQL only.
+    fn visit_numeric_value(&mut self, _value: NumericValue<'a>) -> Result {
+        Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+            "Aggregate metrics are supported only on PostgreSQL.".into(),
+        ))
+        .build())
+    }
+
+    /// Prisma Lossless fork (H-12 P1): the `arraySome` Json filter, PostgreSQL only.
+    fn visit_json_array_elements_some(&mut self, _some: JsonArrayElementsSome<'a>) -> Result {
+        Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+            "The arraySome Json filter is supported only on PostgreSQL.".into(),
+        ))
+        .build())
+    }
+
     /// Prisma Lossless fork (H-7): the elements of a JSON array, PostgreSQL only.
     fn visit_json_array_elements(&mut self, _elements: JsonArrayElements<'a>) -> Result {
         Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
@@ -1333,6 +1357,10 @@ pub trait Visitor<'a> {
             FunctionType::JsonArrayElementsAggregate(aggregate) => {
                 self.visit_json_array_elements_aggregate(aggregate)?
             }
+            // Prisma Lossless fork (H-12 P1): rendered by the PostgreSQL visitor only.
+            FunctionType::AggregateFilter(filter) => self.visit_aggregate_filter(filter)?,
+            FunctionType::NumericValue(value) => self.visit_numeric_value(value)?,
+            FunctionType::JsonArrayElementsSome(some) => self.visit_json_array_elements_some(some)?,
             FunctionType::TimestamptzCast(cast) => {
                 self.surround_with("(", ")", |s| s.visit_expression(*cast.expr))?;
                 self.write("::timestamptz")?;

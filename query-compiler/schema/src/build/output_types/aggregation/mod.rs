@@ -146,3 +146,17 @@ pub(crate) fn element_aggregation_fields<'a>(ctx: &'a QuerySchema, model: &Model
     );
     fields
 }
+
+/// Prisma Lossless fork (H-12 P1): `_metrics`, the tuple aligned with the `metrics` argument of
+/// aggregate (PostgreSQL only). Declared as a list of Json: its elements' types depend on the call
+/// (`BigInt` for a count, `Decimal` for the sums); the result node and the client types carry them.
+pub(crate) fn metrics_output_field(ctx: &QuerySchema) -> Option<OutputField<'_>> {
+    ctx.connector.is_postgres().then(|| {
+        field_no_arguments(
+            constants::aggregations::UNDERSCORE_METRICS,
+            OutputType::list(OutputType::json()),
+            None,
+        )
+        .nullable()
+    })
+}

@@ -292,8 +292,23 @@ fn get_result_node_for_aggregation(
 
     let mut node = ResultNodeBuilder::new_object(object_name);
 
+    // Prisma Lossless fork (H-12 P1): `_metrics` is a tuple, one node per metric.
+    for selector in selectors {
+        if let (AggregationSelection::Metrics { .. }, Some(key)) = (selector, selector.aggregation_name()) {
+            let elements = selector
+                .identifiers()
+                .map(|ident| {
+                    let db_alias = ident.db_alias().into_owned();
+                    builder.new_value(db_alias, FieldTypeInformation::new(ident.typ, ident.arity, None))
+                })
+                .collect();
+            node.add_field(key, ResultNode::Tuple { elements });
+        }
+    }
+
     for (name, prefix, db_alias, typ) in selectors
         .iter()
+        .filter(|sel| !matches!(sel, AggregationSelection::Metrics { .. }))
         .flat_map(|sel| {
             sel.identifiers().map(move |ident| {
                 let db_alias = ident.db_alias();

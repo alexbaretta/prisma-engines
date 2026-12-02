@@ -337,3 +337,89 @@ impl<'a> ManyRecordsSelectionArgumentsBuilder<'a> {
         .collect()
     }
 }
+
+/// Prisma Lossless fork (H-12 P1): `metrics: [<Model>MetricInput]` on aggregate, PostgreSQL only.
+/// Each entry holds one of `count: true`, `sum: { field, path? }` and `elementSum: { field, arrayPath,
+/// valuePath, elementWhere? }`, and an optional `where` (its `FILTER` condition).
+pub(crate) fn metrics_argument<'a>(ctx: &'a QuerySchema, model: &Model) -> Option<InputField<'a>> {
+    use constants::metrics;
+    use query_structure::{ScalarField, TypeIdentifier};
+
+    if !ctx.connector.is_postgres() {
+        return None;
+    }
+
+    let scalars: Vec<ScalarField> = model.fields().scalar().filter(|field| !field.is_list()).collect();
+    let field_enum = |suffix: &str, accepts: fn(TypeIdentifier) -> bool| {
+        let names: Vec<String> = scalars
+            .iter()
+            .filter(|field| accepts(field.type_identifier()))
+            .map(|field| field.name().to_owned())
+            .collect();
+        (!names.is_empty())
+            .then(|| EnumType::string(Identifier::new_prisma(format!("{}{suffix}", model.name())), names))
+    };
+    let sum_fields = field_enum("MetricSumField", |typ| {
+        matches!(
+            typ,
+            TypeIdentifier::Int | TypeIdentifier::BigInt | TypeIdentifier::Decimal | TypeIdentifier::Json
+        )
+    });
+    let json_fields = field_enum("MetricJsonField", |typ| typ == TypeIdentifier::Json);
+    let strings = || InputType::list(InputType::string());
+
+    let sum_input = sum_fields.map(|sum_fields| {
+        let mut input = init_input_object_type(Identifier::new_prisma(format!("{}MetricSumInput", model.name())));
+        input.set_fields(move || {
+            vec![
+                simple_input_field(metrics::FIELD, InputType::enum_type(sum_fields), None),
+                simple_input_field(metrics::PATH, strings(), None).optional(),
+            ]
+        });
+        input
+    });
+
+    let element_sum_input = json_fields.map(|json_fields| {
+        let mut element_where = init_input_object_type(Identifier::new_prisma("MetricElementWhereInput"));
+        element_where.set_fields(move || {
+            vec![
+                simple_input_field(metrics::VALUE_PATH, strings(), None),
+                simple_input_field(metrics::IN, strings(), None),
+            ]
+        });
+        let mut input =
+            init_input_object_type(Identifier::new_prisma(format!("{}MetricElementSumInput", model.name())));
+        input.set_fields(move || {
+            vec![
+                simple_input_field(metrics::FIELD, InputType::enum_type(json_fields), None),
+                simple_input_field(metrics::ARRAY_PATH, strings(), None),
+                simple_input_field(metrics::VALUE_PATH, strings(), None),
+                simple_input_field(metrics::ELEMENT_WHERE, InputType::object(element_where), None).optional(),
+            ]
+        });
+        input
+    });
+
+    let where_object = filter_objects::where_object_type(ctx, model.into());
+    let mut metric_input = init_input_object_type(Identifier::new_prisma(format!("{}MetricInput", model.name())));
+    metric_input.set_fields(move || {
+        let mut fields = vec![simple_input_field(metrics::COUNT, InputType::boolean(), None).optional()];
+        fields
+            .extend(sum_input.map(|input| simple_input_field(metrics::SUM, InputType::object(input), None).optional()));
+        fields.extend(
+            element_sum_input
+                .map(|input| simple_input_field(metrics::ELEMENT_SUM, InputType::object(input), None).optional()),
+        );
+        fields.push(simple_input_field(metrics::WHERE, InputType::object(where_object), None).optional());
+        fields
+    });
+
+    Some(
+        input_field(
+            args::METRICS,
+            vec![InputType::list(InputType::object(metric_input))],
+            None,
+        )
+        .optional(),
+    )
+}

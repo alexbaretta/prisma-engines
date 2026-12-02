@@ -667,6 +667,42 @@ mod tests {
                       ]
                     },
                     {
+                      "name": "AMetricInput",
+                      "constraints": {
+                        "maxNumFields": null,
+                        "minNumFields": null
+                      },
+                      "fields": [
+                        {
+                          "name": "count",
+                          "isRequired": false,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "Boolean",
+                              "location": "scalar",
+                              "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
+                        },
+                        {
+                          "name": "where",
+                          "isRequired": false,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "AWhereInput",
+                              "namespace": "prisma",
+                              "location": "inputObjectTypes",
+                              "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
+                        }
+                      ]
+                    },
+                    {
                       "name": "AOrderByWithAggregationInput",
                       "meta": {
                         "grouping": "A"
@@ -1105,6 +1141,42 @@ mod tests {
                             {
                               "type": "Null",
                               "location": "scalar",
+                              "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
+                        }
+                      ]
+                    },
+                    {
+                      "name": "BMetricInput",
+                      "constraints": {
+                        "maxNumFields": null,
+                        "minNumFields": null
+                      },
+                      "fields": [
+                        {
+                          "name": "count",
+                          "isRequired": false,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "Boolean",
+                              "location": "scalar",
+                              "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
+                        },
+                        {
+                          "name": "where",
+                          "isRequired": false,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "BWhereInput",
+                              "namespace": "prisma",
+                              "location": "inputObjectTypes",
                               "isList": false
                             }
                           ],
@@ -4767,6 +4839,20 @@ mod tests {
                                 }
                               ],
                               "isParameterizable": false
+                            },
+                            {
+                              "name": "metrics",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "AMetricInput",
+                                  "namespace": "prisma",
+                                  "location": "inputObjectTypes",
+                                  "isList": true
+                                }
+                              ],
+                              "isParameterizable": false
                             }
                           ],
                           "isNullable": false,
@@ -5326,6 +5412,20 @@ mod tests {
                                   "type": "Int",
                                   "location": "scalar",
                                   "isList": false
+                                }
+                              ],
+                              "isParameterizable": false
+                            },
+                            {
+                              "name": "metrics",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "BMetricInput",
+                                  "namespace": "prisma",
+                                  "location": "inputObjectTypes",
+                                  "isList": true
                                 }
                               ],
                               "isParameterizable": false
@@ -6447,6 +6547,16 @@ mod tests {
                             "location": "outputObjectTypes",
                             "isList": false
                           }
+                        },
+                        {
+                          "name": "_metrics",
+                          "args": [],
+                          "isNullable": true,
+                          "outputType": {
+                            "type": "Json",
+                            "location": "scalar",
+                            "isList": true
+                          }
                         }
                       ]
                     },
@@ -6542,6 +6652,16 @@ mod tests {
                             "namespace": "prisma",
                             "location": "outputObjectTypes",
                             "isList": false
+                          }
+                        },
+                        {
+                          "name": "_metrics",
+                          "args": [],
+                          "isNullable": true,
+                          "outputType": {
+                            "type": "Json",
+                            "location": "scalar",
+                            "isList": true
                           }
                         }
                       ]

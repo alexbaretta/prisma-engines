@@ -1,5 +1,6 @@
 mod aggregate;
 mod group_by;
+mod metrics;
 
 pub(crate) use aggregate::*;
 pub(crate) use group_by::*;
@@ -63,6 +64,11 @@ fn resolve_query(
             let element_paths = vec![Vec::new(); fields.len()];
             AggregationSelection::ElementSum { fields, element_paths }
         }
+        // Prisma Lossless fork (H-12 P1); filled from `metrics` by `metrics::apply_metrics`.
+        UNDERSCORE_METRICS => AggregationSelection::Metrics {
+            metrics: Vec::new(),
+            dm: model.dm.clone(),
+        },
 
         name => AggregationSelection::Field(model.fields().find_from_scalar(name).unwrap()),
     };

@@ -210,6 +210,19 @@ pub fn aggregate(
     args: QueryArguments,
     ctx: &Context<'_>,
 ) -> Select<'static> {
+    // Prisma Lossless fork (H-12 P1): with `_metrics`, one SELECT over the model's rows, so each
+    // metric's FILTER condition can reference any column (`take`, `skip`, `cursor` and `orderBy` are
+    // refused with metrics when the query is built).
+    if selections
+        .iter()
+        .any(|selection| matches!(selection, AggregationSelection::Metrics { .. }))
+    {
+        let UnorderedSelect { select, .. } = unordered_select(&args, model, &[], ctx);
+        return selections.iter().fold(select, |acc, sel| {
+            apply_aggregate_selections(acc, sel, ctx, ColumnStyle::ExplicitTable)
+        });
+    }
+
     let columns = extract_columns(model, selections, ctx);
     let sub_query = get_records(model, columns.into_iter(), &[], args, ctx);
     let sub_table = Table::from(sub_query).alias("sub");
@@ -347,6 +360,16 @@ fn apply_aggregate_selections(
     col_style: ColumnStyle,
 ) -> Select<'static> {
     match selection {
+        // Prisma Lossless fork (H-12 P1).
+        AggregationSelection::Metrics { metrics, .. } => {
+            metrics
+                .iter()
+                .zip(selection.identifiers())
+                .fold(select, |select, (metric, identifier)| {
+                    select.value(metric_expression(metric, ctx).alias(identifier.db_alias().into_owned()))
+                })
+        }
+
         // Prisma Lossless fork (H-4).
         AggregationSelection::ElementCount(fields) => {
             fields
@@ -378,6 +401,7 @@ fn apply_aggregate_selections(
             let expr = match next_field.field {
                 SelectionField::All => asterisk(),
                 SelectionField::Scalar(field) => field.as_column_with_style(ctx, col_style).into(),
+                SelectionField::Metric(_) => unreachable!("_count selects fields, not metrics"),
             };
             select.value(count(expr).alias(next_field.db_alias().into_owned()))
         }),
@@ -432,6 +456,48 @@ fn apply_aggregate_selections(
     }
 }
 
+/// Prisma Lossless fork (H-12 P1): one metric, `<aggregate> [FILTER (WHERE <metric where>)]`, over the
+/// model's table. Every sum is `numeric`; the metric's `where` is built without top-level joins (its
+/// relation conditions become subqueries), so it can sit inside the FILTER clause.
+fn metric_expression(metric: &Metric, ctx: &Context<'_>) -> Function<'static> {
+    let aggregate = match &metric.kind {
+        MetricKind::Count => count(asterisk()),
+        MetricKind::Sum { field, json_path: None } => sum(numeric(field.as_column(ctx))),
+        MetricKind::Sum {
+            field,
+            json_path: Some(path),
+        } => sum(json_path_numeric(field.as_column(ctx), path.clone())),
+        MetricKind::ElementSum {
+            field,
+            array_path,
+            value_path,
+            element_match,
+        } => {
+            let array: Expression<'static> = if array_path.is_empty() {
+                field.as_column(ctx).into()
+            } else {
+                json_extract(field.as_column(ctx), JsonPath::array(array_path.clone()), false).into()
+            };
+            match element_match {
+                None => json_array_elements_sum(array, value_path.clone()),
+                Some(element_match) => json_array_elements_sum_matching(
+                    array,
+                    value_path.clone(),
+                    JsonElementMatch::new(element_match.value_path.clone(), element_match.values.clone()),
+                ),
+            }
+        }
+    };
+
+    match &metric.filter {
+        None => aggregate,
+        Some(filter) => aggregate_filter(
+            aggregate,
+            FilterBuilder::without_top_level_joins().visit_filter(filter.clone(), ctx),
+        ),
+    }
+}
+
 fn extract_columns(model: &Model, selections: &[AggregationSelection], ctx: &Context<'_>) -> Vec<Column<'static>> {
     let fields: Vec<_> = selections
         .iter()
@@ -453,6 +519,9 @@ fn extract_columns(model: &Model, selections: &[AggregationSelection], ctx: &Con
             AggregationSelection::Max(fields) => fields.clone(),
             AggregationSelection::ElementCount(fields) => fields.clone(),
             AggregationSelection::ElementSum { fields, .. } => fields.clone(),
+            AggregationSelection::Metrics { .. } => {
+                unreachable!("an aggregate with metrics reads the model's rows directly, not a subquery")
+            }
         })
         .unique_by(|field| field.db_name().to_owned())
         .collect();
