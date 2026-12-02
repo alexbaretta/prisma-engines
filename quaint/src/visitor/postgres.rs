@@ -172,9 +172,13 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         let (Some(array), Some(pattern)) = (exprs.next(), exprs.next()) else {
             unreachable!("json_array_elements_like takes an array and a pattern")
         };
-        self.write("EXISTS (SELECT 1 FROM jsonb_array_elements_text(")?;
+        // jsonb_array_elements_text fails on a non-array, and PostgreSQL does not order the
+        // evaluation of a type guard beside this EXISTS: scan NULL (no elements) instead.
+        self.write("EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN JSONB_TYPEOF(")?;
+        self.visit_expression(array.clone())?;
+        self.write(") = 'array' THEN ")?;
         self.visit_expression(array)?;
-        self.write(r#") AS "__prisma_e"("v") WHERE "__prisma_e"."v" "#)?;
+        self.write(r#" END) AS "__prisma_e"("v") WHERE "__prisma_e"."v" "#)?;
         self.write(if like.insensitive { "ILIKE " } else { "LIKE " })?;
         self.visit_expression(pattern)?;
         self.write(")")
