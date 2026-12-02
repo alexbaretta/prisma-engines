@@ -218,7 +218,7 @@ pub(crate) fn element_path_argument<'a>(ctx: &'a QuerySchema, model: &Model) -> 
 /// Prisma Lossless fork (H-7): `unnest: { <Json field>: true }` on PostgreSQL, for models with
 /// non-list `Json` fields.
 fn group_by_unnest_argument<'a>(model: &Model, ctx: &'a QuerySchema) -> Option<InputField<'a>> {
-    if ctx.connector.flavour() != psl::datamodel_connector::Flavour::Postgres {
+    if !ctx.connector.is_postgres() {
         return None;
     }
     let json_fields: Vec<_> = model
@@ -245,7 +245,7 @@ fn group_by_unnest_argument<'a>(model: &Model, ctx: &'a QuerySchema) -> Option<I
 /// Prisma Lossless fork (H-3): `truncate: { <DateTime field>: 'day' | ... }` on PostgreSQL, for models
 /// with non-list `DateTime` fields.
 fn group_by_truncate_argument<'a>(ctx: &'a QuerySchema, model: &Model) -> Option<InputField<'a>> {
-    if ctx.connector.flavour() != psl::datamodel_connector::Flavour::Postgres {
+    if !ctx.connector.is_postgres() {
         return None;
     }
     let date_fields: Vec<_> = model

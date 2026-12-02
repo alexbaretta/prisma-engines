@@ -546,7 +546,7 @@ fn json_filters(ctx: &'_ QuerySchema) -> impl Iterator<Item = InputField<'_>> {
     }
 
     // Prisma Lossless fork (H-2): object containment and key existence, PostgreSQL `jsonb` operators.
-    if ctx.connector.flavour() == psl::datamodel_connector::Flavour::Postgres {
+    if ctx.connector.is_postgres() {
         base.push(
             input_field(filters::OBJECT_CONTAINS, json_with_field_ref_input, None)
                 .optional()

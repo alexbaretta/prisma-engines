@@ -54,6 +54,12 @@ pub trait Connector: Send + Sync {
     /// or Neon and Postgres, which respectively have the Mysql and Postgres flavours.
     fn flavour(&self) -> Flavour;
 
+    /// Prisma Lossless fork: whether this is the PostgreSQL connector. Unlike `flavour()`, it is
+    /// answered by every connector, including the empty one of a schema without a datasource.
+    fn is_postgres(&self) -> bool {
+        self.flavour() == Flavour::Postgres
+    }
+
     /// The name of the connector. Can be used in error messages.
     fn name(&self) -> &str;
 

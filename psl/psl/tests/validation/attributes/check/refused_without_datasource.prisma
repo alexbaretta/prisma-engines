@@ -1,0 +1,12 @@
+model Order {
+  id     Int @id
+  amount Int
+
+  @@check(raw("amount > 0"), map: "c")
+}
+// [1;91merror[0m: [1mError parsing attribute "@@check": @@check is supported only on PostgreSQL, not on a schema without a datasource.[0m
+//   [1;94m-->[0m  [4mschema.prisma:5[0m
+// [1;94m   | [0m
+// [1;94m 4 | [0m
+// [1;94m 5 | [0m  [1;91m@@check(raw("amount > 0"), map: "c")[0m
+// [1;94m   | [0m

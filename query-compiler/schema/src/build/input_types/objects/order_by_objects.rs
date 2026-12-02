@@ -137,10 +137,7 @@ fn orderby_field_mapper<'a>(
             }
 
             // Prisma Lossless fork (H-5): order by a value inside a Json field, on PostgreSQL.
-            if sf.type_identifier() == TypeIdentifier::Json
-                && !sf.is_list()
-                && ctx.connector.flavour() == psl::datamodel_connector::Flavour::Postgres
-            {
+            if sf.type_identifier() == TypeIdentifier::Json && !sf.is_list() && ctx.connector.is_postgres() {
                 types.push(InputType::object(json_path_order_object_type()));
             }
 

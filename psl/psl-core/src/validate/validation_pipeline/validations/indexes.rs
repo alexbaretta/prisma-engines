@@ -1,7 +1,7 @@
 use super::{constraint_namespace::ConstraintName, database_name::validate_db_name};
 use crate::{
     PreviewFeature,
-    datamodel_connector::{ConnectorCapability, Flavour, walker_ext_traits::*},
+    datamodel_connector::{ConnectorCapability, walker_ext_traits::*},
     diagnostics::DatamodelError,
     validate::validation_pipeline::context::Context,
 };
@@ -432,7 +432,7 @@ pub(crate) fn partial_index_supported(index: IndexWalker<'_>, ctx: &mut Context<
 
 /// Prisma Lossless fork (H-8): `nullsNotDistinct` is a PostgreSQL 15 unique index option.
 pub(crate) fn nulls_not_distinct_supported(index: IndexWalker<'_>, ctx: &mut Context<'_>) {
-    if !index.has_nulls_not_distinct_argument() || ctx.connector.flavour() == Flavour::Postgres {
+    if !index.has_nulls_not_distinct_argument() || ctx.connector.is_postgres() {
         return;
     }
 
@@ -444,7 +444,7 @@ pub(crate) fn nulls_not_distinct_supported(index: IndexWalker<'_>, ctx: &mut Con
     ctx.push_error(DatamodelError::new_attribute_validation_error(
         &format!(
             "The `nullsNotDistinct` argument is supported only on PostgreSQL, not on {}.",
-            ctx.connector.name()
+            super::checks::connector_label(ctx)
         ),
         index.attribute_name(),
         span,

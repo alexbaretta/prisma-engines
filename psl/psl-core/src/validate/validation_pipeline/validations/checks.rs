@@ -1,8 +1,6 @@
 //! Prisma Lossless fork (H-1): `@@check` constraints.
 
-use crate::{
-    datamodel_connector::Flavour, diagnostics::DatamodelError, validate::validation_pipeline::context::Context,
-};
+use crate::{diagnostics::DatamodelError, validate::validation_pipeline::context::Context};
 use parser_database::walkers::ModelWalker;
 use std::collections::HashSet;
 
@@ -23,11 +21,11 @@ pub(super) fn validate(model: ModelWalker<'_>, ctx: &mut Context<'_>) {
             continue;
         }
 
-        if ctx.connector.flavour() != Flavour::Postgres {
+        if !ctx.connector.is_postgres() {
             ctx.push_error(DatamodelError::new_attribute_validation_error(
                 &format!(
                     "@@check is supported only on PostgreSQL, not on {}.",
-                    ctx.connector.name()
+                    connector_label(ctx)
                 ),
                 "@@check",
                 span,
@@ -44,5 +42,15 @@ pub(super) fn validate(model: ModelWalker<'_>, ctx: &mut Context<'_>) {
                 span,
             ));
         }
+    }
+}
+
+/// The connector, as named in a "supported only on PostgreSQL" error: the empty connector of a
+/// schema without a datasource has only a Rust type name.
+pub(super) fn connector_label(ctx: &Context<'_>) -> String {
+    if ctx.connector.provider_name() == "empty" {
+        "a schema without a datasource".to_owned()
+    } else {
+        ctx.connector.name().to_owned()
     }
 }

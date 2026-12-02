@@ -77,6 +77,11 @@ impl Connector for EmptyDatamodelConnector {
         unreachable!()
     }
 
+    // Prisma Lossless fork: no datasource, no PostgreSQL features.
+    fn is_postgres(&self) -> bool {
+        false
+    }
+
     fn is_sql(&self) -> bool {
         false
     }

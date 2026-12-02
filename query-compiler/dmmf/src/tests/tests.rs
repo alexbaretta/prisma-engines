@@ -167,3 +167,19 @@ fn dmmf_rendering() {
         &serde_json::to_string_pretty(&new_dmmf).unwrap(),
     );
 }
+
+/// Prisma Lossless fork (H-F1): the PostgreSQL-only inputs of batch H (Json filters, truncate,
+/// unnest, element aggregates, JSON path orderings) are absent, not a panic, without a datasource.
+#[test]
+fn no_datasource_with_json_and_datetime_fields() {
+    let dmmf = dmmf_from_schema(
+        r#"
+        model Doc {
+          id   Int      @id
+          at   DateTime
+          meta Json
+        }
+        "#,
+    );
+    assert_eq!(dmmf.data_model.models.len(), 1);
+}

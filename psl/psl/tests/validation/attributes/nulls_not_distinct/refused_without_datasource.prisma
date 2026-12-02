@@ -1,0 +1,13 @@
+model A {
+  id Int     @id
+  a  Int
+  b  String?
+
+  @@unique([a, b], nullsNotDistinct: true)
+}
+// [1;91merror[0m: [1mError parsing attribute "@@unique": The `nullsNotDistinct` argument is supported only on PostgreSQL, not on a schema without a datasource.[0m
+//   [1;94m-->[0m  [4mschema.prisma:6[0m
+// [1;94m   | [0m
+// [1;94m 5 | [0m
+// [1;94m 6 | [0m  @@unique([a, b], [1;91mnullsNotDistinct: true[0m)
+// [1;94m   | [0m

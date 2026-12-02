@@ -102,7 +102,7 @@ where
 /// Prisma Lossless fork (H-4): the non-list `Json` fields, on PostgreSQL only (the fields of
 /// `_elementCount` and `_elementSum`).
 pub(crate) fn collect_element_aggregate_fields(ctx: &QuerySchema, container: &ParentContainer) -> Vec<ScalarField> {
-    if ctx.connector.flavour() != psl::datamodel_connector::Flavour::Postgres {
+    if !ctx.connector.is_postgres() {
         return Vec::new();
     }
     container
