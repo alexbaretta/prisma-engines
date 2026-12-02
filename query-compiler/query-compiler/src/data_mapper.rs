@@ -11,8 +11,8 @@ use query_core::{
     UpdateRecord, WriteQuery,
 };
 use query_structure::{
-    AggregationSelection, FieldArity, FieldSelection, FieldTypeInformation, ScalarField, SelectedField, Type,
-    TypeIdentifier,
+    AggregationSelection, FieldArity, FieldSelection, FieldTypeInformation, GroupByTransform, ScalarField,
+    SelectedField, Type, TypeIdentifier,
 };
 use serde::Serialize;
 use std::{borrow::Cow, collections::HashMap, fmt};
@@ -78,7 +78,7 @@ fn map_read_query(
             .maybe_original_name(object_name)
             .call(),
         ReadQuery::AggregateRecordsQuery(q) => {
-            get_result_node_for_aggregation(&q.selectors, &q.selection_order, builder, object_name)
+            get_result_node_for_aggregation(&q.selectors, &q.selection_order, &q.group_keys, builder, object_name)
         }
     }
 }
@@ -275,6 +275,7 @@ fn get_scalar_field_result_node(
 fn get_result_node_for_aggregation(
     selectors: &[AggregationSelection],
     selection_order: &[(String, Option<Vec<String>>)],
+    group_keys: &[(ScalarField, GroupByTransform)],
     builder: &mut ResultNodeBuilder,
     object_name: Option<Cow<'static, str>>,
 ) -> Option<ResultNode> {
@@ -312,7 +313,16 @@ fn get_result_node_for_aggregation(
         .flat_map(|sel| {
             sel.identifiers().map(move |ident| {
                 let db_alias = ident.db_alias();
-                let type_info = FieldTypeInformation::new(ident.typ, ident.arity, None);
+                // Prisma Lossless fork (H-12 P2): the strings unnested at a JSON path are text.
+                let unnested_strings = matches!(sel, AggregationSelection::Field(field) if group_keys
+                    .iter()
+                    .any(|(key, transform)| key == field && matches!(transform, GroupByTransform::UnnestStrings(_))));
+                let typ = if unnested_strings {
+                    ident.typ.dm.clone().zip(TypeIdentifier::String)
+                } else {
+                    ident.typ
+                };
+                let type_info = FieldTypeInformation::new(typ, ident.arity, None);
                 (ident.field.name(), sel.aggregation_name(), db_alias, type_info)
             })
         })

@@ -165,6 +165,21 @@ pub trait Visitor<'a> {
         .build())
     }
 
+    /// Prisma Lossless fork (H-12 P2): the text of a JSON string element, PostgreSQL only.
+    fn visit_json_string_element(&mut self, _element: JsonStringElement<'a>) -> Result {
+        Err(unnest_strings_unsupported())
+    }
+
+    /// Prisma Lossless fork (H-12 P2): `COLLATE "C"`, PostgreSQL only.
+    fn visit_collate_c(&mut self, _collate: CollateC<'a>) -> Result {
+        Err(unnest_strings_unsupported())
+    }
+
+    /// Prisma Lossless fork (H-12 P2): `starts_with`, PostgreSQL only.
+    fn visit_text_starts_with(&mut self, _starts_with: TextStartsWith<'a>) -> Result {
+        Err(unnest_strings_unsupported())
+    }
+
     /// Prisma Lossless fork (H-7): the elements of a JSON array, PostgreSQL only.
     fn visit_json_array_elements(&mut self, _elements: JsonArrayElements<'a>) -> Result {
         Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
@@ -1361,6 +1376,10 @@ pub trait Visitor<'a> {
             FunctionType::AggregateFilter(filter) => self.visit_aggregate_filter(filter)?,
             FunctionType::NumericValue(value) => self.visit_numeric_value(value)?,
             FunctionType::JsonArrayElementsSome(some) => self.visit_json_array_elements_some(some)?,
+            // Prisma Lossless fork (H-12 P2): rendered by the PostgreSQL visitor only.
+            FunctionType::JsonStringElement(element) => self.visit_json_string_element(element)?,
+            FunctionType::CollateC(collate) => self.visit_collate_c(collate)?,
+            FunctionType::TextStartsWith(starts_with) => self.visit_text_starts_with(starts_with)?,
             FunctionType::TimestamptzCast(cast) => {
                 self.surround_with("(", ")", |s| s.visit_expression(*cast.expr))?;
                 self.write("::timestamptz")?;
@@ -1443,4 +1462,12 @@ pub trait Visitor<'a> {
     fn visit_comment(&mut self, comment: Cow<'a, str>) -> Result {
         self.surround_with("/* ", " */", |ref mut s| s.write(comment))
     }
+}
+
+/// Prisma Lossless fork (H-12 P2): the error of the non-PostgreSQL visitors for the P2 functions.
+fn unnest_strings_unsupported() -> crate::error::Error {
+    crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+        "Unnesting the strings at a JSON path is supported only on PostgreSQL.".into(),
+    ))
+    .build()
 }

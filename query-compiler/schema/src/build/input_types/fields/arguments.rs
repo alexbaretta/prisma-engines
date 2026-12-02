@@ -215,8 +215,8 @@ pub(crate) fn element_path_argument<'a>(ctx: &'a QuerySchema, model: &Model) -> 
     Some(input_field(args::ELEMENT_PATH, vec![InputType::object(input_object)], None).optional())
 }
 
-/// Prisma Lossless fork (H-7): `unnest: { <Json field>: true }` on PostgreSQL, for models with
-/// non-list `Json` fields.
+/// Prisma Lossless fork (H-7, H-12 P2): `unnest: { <Json field>: true | { path, where? } }` on
+/// PostgreSQL, for models with non-list `Json` fields.
 fn group_by_unnest_argument<'a>(model: &Model, ctx: &'a QuerySchema) -> Option<InputField<'a>> {
     if !ctx.connector.is_postgres() {
         return None;
@@ -230,12 +230,35 @@ fn group_by_unnest_argument<'a>(model: &Model, ctx: &'a QuerySchema) -> Option<I
         return None;
     }
 
+    // Prisma Lossless fork (H-12 P2): `{ path, where?: { startsWith?, gt? } }`, the strings at a path.
+    let mut element_where = init_input_object_type(Identifier::new_prisma("JsonUnnestElementWhereInput"));
+    element_where.set_fields(|| {
+        vec![
+            simple_input_field(constants::filters::STARTS_WITH, InputType::string(), None).optional(),
+            simple_input_field(constants::filters::GREATER_THAN, InputType::string(), None).optional(),
+        ]
+    });
+    let mut path_form = init_input_object_type(Identifier::new_prisma("JsonUnnestPathInput"));
+    path_form.set_fields(move || {
+        vec![
+            simple_input_field(constants::metrics::PATH, InputType::list(InputType::string()), None),
+            simple_input_field(constants::metrics::WHERE, InputType::object(element_where), None).optional(),
+        ]
+    });
+
     let mut input_object =
         init_input_object_type(Identifier::new_prisma(format!("{}GroupByUnnestInput", model.name())));
     input_object.set_fields(move || {
         json_fields
             .iter()
-            .map(|field| simple_input_field(field.name().to_owned(), InputType::boolean(), None).optional())
+            .map(|field| {
+                input_field(
+                    field.name().to_owned(),
+                    vec![InputType::boolean(), InputType::object(path_form.clone())],
+                    None,
+                )
+                .optional()
+            })
             .collect()
     });
 

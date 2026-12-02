@@ -12,6 +12,7 @@ mod json_array_elements_like;
 mod json_build_obj;
 mod json_extract;
 mod json_extract_array;
+mod json_string_element;
 mod json_unquote;
 mod lower;
 mod maximum;
@@ -40,6 +41,7 @@ pub use json_array_elements_like::*;
 pub use json_build_obj::*;
 pub use json_extract::*;
 pub(crate) use json_extract_array::*;
+pub use json_string_element::*;
 pub use json_unquote::*;
 pub use lower::*;
 pub use maximum::*;
@@ -124,6 +126,12 @@ pub(crate) enum FunctionType<'a> {
     NumericValue(NumericValue<'a>),
     /// Prisma Lossless fork (H-12 P1).
     JsonArrayElementsSome(JsonArrayElementsSome<'a>),
+    /// Prisma Lossless fork (H-12 P2).
+    JsonStringElement(JsonStringElement<'a>),
+    /// Prisma Lossless fork (H-12 P2).
+    CollateC(CollateC<'a>),
+    /// Prisma Lossless fork (H-12 P2).
+    TextStartsWith(TextStartsWith<'a>),
 }
 
 impl<'a> FunctionType<'a> {
@@ -154,6 +162,9 @@ impl<'a> FunctionType<'a> {
             Self::JsonArrayElementsAggregate(f) => &f.exprs,
             Self::NumericValue(f) => &f.exprs,
             Self::JsonArrayElementsSome(f) => slice::from_ref(&f.array),
+            Self::JsonStringElement(f) => &f.exprs,
+            Self::CollateC(f) => slice::from_ref(&f.expr),
+            Self::TextStartsWith(f) => &f.exprs,
             Self::RowToJson(_)
             | Self::AggregateFilter(_)
             | Self::RowNumber(_)
@@ -204,7 +215,10 @@ impl<'a> FunctionType<'a> {
             | Self::JsonArrayElementsAggregate(_)
             | Self::AggregateFilter(_)
             | Self::NumericValue(_)
-            | Self::JsonArrayElementsSome(_) => return None,
+            | Self::JsonArrayElementsSome(_)
+            | Self::JsonStringElement(_)
+            | Self::CollateC(_)
+            | Self::TextStartsWith(_) => return None,
         };
         Some(name)
     }

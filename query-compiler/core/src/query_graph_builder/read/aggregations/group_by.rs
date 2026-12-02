@@ -1,7 +1,8 @@
 use super::*;
 use crate::{AggregateRecordsQuery, ArgumentListLookup, ParsedInputValue, ReadQuery, query_document::ParsedField};
 use query_structure::{
-    DateTruncUnit, Filter, GroupByTransform, Model, OrderBy, PrismaValue, ScalarFieldRef, TypeIdentifier,
+    DateTruncUnit, Filter, GroupByTransform, Model, OrderBy, PrismaValue, ScalarFieldRef, SortOrder, TypeIdentifier,
+    UnnestStrings,
 };
 use schema::constants::args;
 use std::convert::TryInto;
@@ -39,7 +40,8 @@ pub(crate) fn group_by(mut field: ParsedField<'_>, model: Model) -> QueryGraphBu
     verify_selections(&selectors, &group_by)
         .and_then(|_| verify_orderings(&args.order_by, &group_by))
         .and_then(|_| verify_having(having.as_ref(), &selectors))
-        .and_then(|_| verify_group_keys(&group_keys, &group_by, having.as_ref()))?;
+        .and_then(|_| verify_group_keys(&group_keys, &group_by, having.as_ref()))
+        .and_then(|_| verify_unnest_strings_order(&group_keys, &args.order_by))?;
 
     Ok(ReadQuery::AggregateRecordsQuery(AggregateRecordsQuery {
         name,
@@ -75,8 +77,9 @@ fn extract_truncation(
         .collect()
 }
 
-/// Prisma Lossless fork (H-7): the `unnest` argument, `{ <Json field>: true }`. At most one field
-/// (each unnested field multiplies the rows).
+/// Prisma Lossless fork (H-7, H-12 P2): the `unnest` argument, `{ <Json field>: true }` or
+/// `{ <Json field>: { path, where?: { startsWith?, gt? } } }`. At most one field (each unnested field
+/// multiplies the rows).
 fn extract_unnest(
     value: ParsedInputValue<'_>,
     model: &Model,
@@ -92,8 +95,13 @@ fn extract_unnest(
                 "`unnest`: `{name}` is not a Json field."
             )));
         }
-        if matches!(value.try_into()?, PrismaValue::Boolean(true)) {
-            fields.push((field, GroupByTransform::Unnest));
+        match value {
+            ParsedInputValue::Map(path_form) => fields.push((field, extract_unnest_strings(path_form)?)),
+            value => {
+                if matches!(value.try_into()?, PrismaValue::Boolean(true)) {
+                    fields.push((field, GroupByTransform::Unnest));
+                }
+            }
         }
     }
     if fields.len() > 1 {
@@ -102,6 +110,68 @@ fn extract_unnest(
         ));
     }
     Ok(fields)
+}
+
+/// Prisma Lossless fork (H-12 P2): `{ path, where?: { startsWith?, gt? } }`.
+fn extract_unnest_strings(mut path_form: crate::ParsedInputMap<'_>) -> QueryGraphBuilderResult<GroupByTransform> {
+    use schema::constants::{filters, metrics};
+
+    let path = match path_form
+        .swap_remove(metrics::PATH)
+        .map(PrismaValue::try_from)
+        .transpose()?
+    {
+        Some(PrismaValue::List(segments)) => segments
+            .into_iter()
+            .map(|segment| match segment {
+                PrismaValue::String(segment) => Ok(segment),
+                _ => Err(QueryGraphBuilderError::InputError(
+                    "`unnest`: `path` must be a list of strings.".to_owned(),
+                )),
+            })
+            .collect::<QueryGraphBuilderResult<Vec<_>>>()?,
+        _ => unreachable!("the query schema requires `unnest.<field>.path` as a list of strings"),
+    };
+
+    let (mut starts_with, mut gt) = (None, None);
+    if let Some(element_where) = path_form.swap_remove(metrics::WHERE) {
+        let element_where: crate::ParsedInputMap<'_> = element_where.try_into()?;
+        for (name, value) in element_where {
+            let value = match PrismaValue::try_from(value)? {
+                PrismaValue::String(value) => value,
+                _ => unreachable!("the query schema offers string element filters only"),
+            };
+            match name.as_ref() {
+                filters::STARTS_WITH => starts_with = Some(value),
+                filters::GREATER_THAN => gt = Some(value),
+                other => unreachable!("the query schema offers no element filter `{other}`"),
+            }
+        }
+    }
+
+    Ok(GroupByTransform::UnnestStrings(UnnestStrings { path, starts_with, gt }))
+}
+
+/// Prisma Lossless fork (H-12 P2): the strings at a JSON path sort in byte order, ascending only (the
+/// order of the `gt` cursor).
+fn verify_unnest_strings_order(
+    group_keys: &[(ScalarFieldRef, GroupByTransform)],
+    order_by: &[OrderBy],
+) -> QueryGraphBuilderResult<()> {
+    let descending = order_by.iter().find_map(|ordering| match ordering {
+        OrderBy::Scalar(o) if o.path.is_empty() && o.sort_order == SortOrder::Descending => group_keys
+            .iter()
+            .find(|(field, transform)| *field == o.field && matches!(transform, GroupByTransform::UnnestStrings(_)))
+            .map(|(field, _)| field),
+        _ => None,
+    });
+    match descending {
+        Some(field) => Err(QueryGraphBuilderError::InputError(format!(
+            "`orderBy`: the strings unnested from `{}` sort ascending only (byte order).",
+            field.name()
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// Prisma Lossless fork (H-3, H-7): every transformed (truncated or unnested) field is grouped by,
@@ -113,7 +183,7 @@ fn verify_group_keys(
 ) -> QueryGraphBuilderResult<()> {
     let argument = |transform: &GroupByTransform| match transform {
         GroupByTransform::Truncate(_) => ("truncate", "truncated"),
-        GroupByTransform::Unnest => ("unnest", "unnested"),
+        GroupByTransform::Unnest | GroupByTransform::UnnestStrings(_) => ("unnest", "unnested"),
     };
     if let Some((field, transform)) = group_keys.iter().find(|(field, _)| !group_by.contains(field)) {
         return Err(QueryGraphBuilderError::InputError(format!(

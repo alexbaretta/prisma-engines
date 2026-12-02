@@ -279,7 +279,7 @@ fn transform_of(group_keys: &[(ScalarFieldRef, GroupByTransform)], field: &Scala
     group_keys
         .iter()
         .find(|(candidate, _)| candidate == field)
-        .map(|(_, transform)| *transform)
+        .map(|(_, transform)| transform.clone())
 }
 
 /// Prisma Lossless fork (H-7): the alias of the lateral subquery holding the unnested elements.
@@ -291,14 +291,86 @@ const UNNESTED_COLUMN: &str = "element";
 /// - H-3: `date_trunc(unit, column)`; for `timestamptz` in UTC (`date_trunc(unit, column, 'UTC')`), so
 ///   buckets match Prisma's UTC `timestamp` columns.
 /// - H-7: the element of the lateral `jsonb_array_elements` of the column.
+/// - H-12 P2: the text of that element, computed once in the lateral subquery (see
+///   `unnested_elements`), so the select, the grouping and the ordering reference one column.
 fn group_key(field: &ScalarFieldRef, transform: GroupByTransform, ctx: &Context<'_>) -> Expression<'static> {
     match transform {
         GroupByTransform::Truncate(unit) => {
             let timestamptz = field.native_type().is_some_and(|nt| nt.name() == "Timestamptz");
             date_trunc(field.as_column(ctx), unit.as_str(), timestamptz)
         }
-        GroupByTransform::Unnest => Column::from((UNNESTED_TABLE, UNNESTED_COLUMN)).into(),
+        GroupByTransform::Unnest | GroupByTransform::UnnestStrings(_) => {
+            Column::from((UNNESTED_TABLE, UNNESTED_COLUMN)).into()
+        }
     }
+}
+
+/// Prisma Lossless fork (H-7, H-12 P2): the lateral subquery of an unnested field, one row per
+/// element in the column `element`:
+/// - H-7: `SELECT jsonb_array_elements(<field>) AS element`;
+/// - H-12 P2: `SELECT <text of e.v> AS element FROM (SELECT jsonb_array_elements(<array at path>) AS v)
+///   AS e`. A non-string element fails the statement with an error naming the field, the path and the
+///   element. The key is computed here once: repeating it in the select, the grouping and the
+///   ordering would bind its message as distinct parameters, and PostgreSQL would not recognize the
+///   grouped expression.
+fn unnested_elements(field: &ScalarFieldRef, transform: &GroupByTransform, ctx: &Context<'_>) -> Select<'static> {
+    let elements = json_array_elements(unnested_array(field, transform, ctx));
+    match transform {
+        GroupByTransform::UnnestStrings(strings) => {
+            let scan = Select::default().value(elements.alias(UNNESTED_VALUE));
+            Select::from_table(Table::from(scan).alias(UNNESTED_SCAN)).value(
+                json_string_element(
+                    Column::from((UNNESTED_SCAN, UNNESTED_VALUE)),
+                    format!(
+                        "unnest: an element of `{}` at path {:?} is not a JSON string: ",
+                        field.name(),
+                        strings.path
+                    ),
+                )
+                .alias(UNNESTED_COLUMN),
+            )
+        }
+        _ => Select::default().value(elements.alias(UNNESTED_COLUMN)),
+    }
+}
+
+/// Prisma Lossless fork (H-12 P2): the inner scan of the strings' lateral subquery.
+const UNNESTED_SCAN: &str = "__prisma_e";
+const UNNESTED_VALUE: &str = "v";
+
+/// Prisma Lossless fork (H-7, H-12 P2): the JSON array a field is unnested from: the column, or the
+/// value at the path.
+fn unnested_array(field: &ScalarFieldRef, transform: &GroupByTransform, ctx: &Context<'_>) -> Expression<'static> {
+    match transform {
+        GroupByTransform::UnnestStrings(strings) if !strings.path.is_empty() => {
+            json_extract(field.as_column(ctx), JsonPath::array(strings.path.clone()), false).into()
+        }
+        _ => field.as_column(ctx).into(),
+    }
+}
+
+/// Prisma Lossless fork (H-12 P2): the element filters of the strings at a JSON path, in byte order.
+fn unnested_strings_condition(
+    field: &ScalarFieldRef,
+    transform: &GroupByTransform,
+    ctx: &Context<'_>,
+) -> Option<ConditionTree<'static>> {
+    let GroupByTransform::UnnestStrings(strings) = transform else {
+        return None;
+    };
+    let key = || group_key(field, transform.clone(), ctx);
+    let conditions: Vec<Expression<'static>> = strings
+        .starts_with
+        .iter()
+        .map(|prefix| text_starts_with(key(), prefix.clone()))
+        .chain(
+            strings
+                .gt
+                .iter()
+                .map(|gt| Expression::from(collate_c(key())).greater_than(gt.clone()).into()),
+        )
+        .collect();
+    (!conditions.is_empty()).then(|| ConditionTree::And(conditions))
 }
 
 /// The grouped query's select with its filter, `OFFSET`, `LIMIT` and `ORDER BY`, where an ordering by
@@ -315,18 +387,22 @@ fn transformed_group_by_select(
     let skip = if args.ignore_skip { 0 } else { args.skip.unwrap_or(0) };
     let UnorderedSelect { select, order_by, .. } = unordered_select(&args, model, &[], ctx);
 
-    let select = group_keys
-        .iter()
-        .filter(|(_, transform)| *transform == GroupByTransform::Unnest)
-        .fold(select, |select, (field, _)| {
-            let elements = Select::default().value(json_array_elements(field.as_column(ctx)).alias(UNNESTED_COLUMN));
-            select.inner_join(
-                Table::from(elements)
-                    .alias(UNNESTED_TABLE)
-                    .on(ConditionTree::NoCondition)
-                    .lateral(),
-            )
-        });
+    let select =
+        group_keys
+            .iter()
+            .filter(|(_, transform)| transform.is_unnest())
+            .fold(select, |select, (field, transform)| {
+                let select = select.inner_join(
+                    Table::from(unnested_elements(field, transform, ctx))
+                        .alias(UNNESTED_TABLE)
+                        .on(ConditionTree::NoCondition)
+                        .lateral(),
+                );
+                match unnested_strings_condition(field, transform, ctx) {
+                    Some(condition) => select.and_where(condition),
+                    None => select,
+                }
+            });
 
     let select =
         args.order_by
@@ -340,6 +416,11 @@ fn transformed_group_by_select(
                     _ => None,
                 };
                 match transformed_field {
+                    // H-12 P2: byte order, the order of the `gt` cursor.
+                    Some((field, transform @ GroupByTransform::UnnestStrings(_))) => select.order_by((
+                        Expression::from(collate_c(group_key(field, transform, ctx))),
+                        definition.order_definition.1,
+                    )),
                     Some((field, transform)) => {
                         select.order_by((group_key(field, transform, ctx), definition.order_definition.1))
                     }

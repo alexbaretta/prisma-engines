@@ -229,6 +229,40 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         }
     }
 
+    fn visit_json_string_element(&mut self, element: JsonStringElement<'a>) -> visitor::Result {
+        let mut exprs = element.exprs.into_iter();
+        let (Some(element), Some(label)) = (exprs.next(), exprs.next()) else {
+            unreachable!("json_string_element takes an element and a label")
+        };
+        self.write("CASE WHEN JSONB_TYPEOF(")?;
+        self.visit_expression(element.clone())?;
+        self.write(") = 'string' THEN ")?;
+        self.visit_expression(element.clone())?;
+        self.write(" #>> ARRAY[]::text[] ELSE CAST((")?;
+        self.visit_expression(label)?;
+        self.write(" || ")?;
+        self.visit_expression(element)?;
+        self.write("::text) AS integer)::text END")
+    }
+
+    fn visit_collate_c(&mut self, collate: CollateC<'a>) -> visitor::Result {
+        self.write("(")?;
+        self.visit_expression(*collate.expr)?;
+        self.write(r#") COLLATE "C""#)
+    }
+
+    fn visit_text_starts_with(&mut self, starts_with: TextStartsWith<'a>) -> visitor::Result {
+        let mut exprs = starts_with.exprs.into_iter();
+        let (Some(text), Some(prefix)) = (exprs.next(), exprs.next()) else {
+            unreachable!("text_starts_with takes a text and a prefix")
+        };
+        self.write("starts_with(")?;
+        self.visit_expression(text)?;
+        self.write(", ")?;
+        self.visit_expression(prefix)?;
+        self.write(")")
+    }
+
     fn visit_aggregate_filter(&mut self, filter: AggregateFilter<'a>) -> visitor::Result {
         self.visit_function(*filter.aggregate)?;
         self.write(" FILTER (WHERE ")?;
