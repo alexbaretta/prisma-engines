@@ -68,6 +68,9 @@ fn empty_aggregation(selections: Vec<AggregationSelection>) -> Vec<AggregationRo
                     row.push(AggregationResult::Max(field.clone(), PrismaValue::Null));
                 }
             }
+            AggregationSelection::ElementCount(_) | AggregationSelection::ElementSum { .. } => {
+                unreachable!("the query schema offers element aggregates (H-4) only on PostgreSQL")
+            }
         };
     }
 
@@ -149,6 +152,9 @@ fn to_aggregation_rows(
 
                         row.push(AggregationResult::Max(field.clone(), field_val));
                     }
+                }
+                AggregationSelection::ElementCount(_) | AggregationSelection::ElementSum { .. } => {
+                    unreachable!("the query schema offers element aggregates (H-4) only on PostgreSQL")
                 }
             };
         }

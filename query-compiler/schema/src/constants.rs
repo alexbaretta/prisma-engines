@@ -21,6 +21,8 @@ pub mod args {
     pub const TRUNCATE: &str = "truncate";
     /// Prisma Lossless fork (H-7).
     pub const UNNEST: &str = "unnest";
+    /// Prisma Lossless fork (H-4).
+    pub const ELEMENT_PATH: &str = "elementPath";
     pub const HAVING: &str = "having";
 
     pub const DISTINCT: &str = "distinct";
@@ -136,6 +138,10 @@ pub mod aggregations {
     pub const UNDERSCORE_SUM: &str = "_sum";
     pub const UNDERSCORE_MIN: &str = "_min";
     pub const UNDERSCORE_MAX: &str = "_max";
+    /// Prisma Lossless fork (H-4).
+    pub const UNDERSCORE_ELEMENT_COUNT: &str = "_elementCount";
+    /// Prisma Lossless fork (H-4).
+    pub const UNDERSCORE_ELEMENT_SUM: &str = "_elementSum";
 
     pub const COUNT: &str = "count";
     pub const AVG: &str = "avg";

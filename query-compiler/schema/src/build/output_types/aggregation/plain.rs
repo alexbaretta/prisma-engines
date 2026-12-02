@@ -89,6 +89,8 @@ pub(crate) fn aggregation_object_type(ctx: &'_ QuerySchema, model: Model) -> Obj
             ),
         );
 
+        object_fields.extend(element_aggregation_fields(ctx, &model));
+
         object_fields
     });
 

@@ -143,7 +143,12 @@ fn plain_aggregation_field(ctx: &QuerySchema, model: Model) -> OutputField<'_> {
     let model_id = model.id;
     field(
         format!("aggregate{}", model.name()),
-        move || arguments::ManyRecordsSelectionArgumentsBuilder::new(ctx, cloned_model).build(),
+        move || {
+            let element_path = arguments::element_path_argument(ctx, &cloned_model);
+            let mut args = arguments::ManyRecordsSelectionArgumentsBuilder::new(ctx, cloned_model).build();
+            args.extend(element_path);
+            args
+        },
         OutputType::object(aggregation::plain::aggregation_object_type(ctx, model)),
         Some(QueryInfo {
             model: Some(model_id),

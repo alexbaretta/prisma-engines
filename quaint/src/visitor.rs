@@ -133,6 +133,14 @@ pub trait Visitor<'a> {
         .build())
     }
 
+    /// Prisma Lossless fork (H-4): aggregates over JSON array elements, PostgreSQL only.
+    fn visit_json_array_elements_aggregate(&mut self, _aggregate: JsonArrayElementsAggregate<'a>) -> Result {
+        Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+            "Aggregating JSON array elements is supported only on PostgreSQL.".into(),
+        ))
+        .build())
+    }
+
     /// Prisma Lossless fork (H-7): the elements of a JSON array, PostgreSQL only.
     fn visit_json_array_elements(&mut self, _elements: JsonArrayElements<'a>) -> Result {
         Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
@@ -1321,6 +1329,10 @@ pub trait Visitor<'a> {
             FunctionType::DateTrunc(trunc) => self.visit_date_trunc(trunc)?,
             // Prisma Lossless fork (H-7): rendered by the PostgreSQL visitor only.
             FunctionType::JsonArrayElements(elements) => self.visit_json_array_elements(elements)?,
+            // Prisma Lossless fork (H-4): rendered by the PostgreSQL visitor only.
+            FunctionType::JsonArrayElementsAggregate(aggregate) => {
+                self.visit_json_array_elements_aggregate(aggregate)?
+            }
             FunctionType::TimestamptzCast(cast) => {
                 self.surround_with("(", ")", |s| s.visit_expression(*cast.expr))?;
                 self.write("::timestamptz")?;

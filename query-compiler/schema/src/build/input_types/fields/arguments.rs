@@ -173,6 +173,7 @@ pub(crate) fn group_by_arguments(ctx: &QuerySchema, model: Model) -> Vec<InputFi
     let filter_object = InputType::object(filter_objects::scalar_filter_object_type(ctx, model.clone(), true));
     let truncate = group_by_truncate_argument(ctx, &model);
     let unnest = group_by_unnest_argument(&model, ctx);
+    let element_path = element_path_argument(ctx, &model);
 
     let mut arguments = vec![
         where_argument(ctx, &model),
@@ -188,7 +189,30 @@ pub(crate) fn group_by_arguments(ctx: &QuerySchema, model: Model) -> Vec<InputFi
     ];
     arguments.extend(truncate);
     arguments.extend(unnest);
+    arguments.extend(element_path);
     arguments
+}
+
+/// Prisma Lossless fork (H-4): `elementPath: { <Json field>: [String] }` on aggregate and groupBy,
+/// the path inside each array element that `_elementSum` sums.
+pub(crate) fn element_path_argument<'a>(ctx: &'a QuerySchema, model: &Model) -> Option<InputField<'a>> {
+    let json_fields =
+        crate::build::output_types::aggregation::collect_element_aggregate_fields(ctx, &model.clone().into());
+    if json_fields.is_empty() {
+        return None;
+    }
+
+    let mut input_object = init_input_object_type(Identifier::new_prisma(format!("{}ElementPathInput", model.name())));
+    input_object.set_fields(move || {
+        json_fields
+            .iter()
+            .map(|field| {
+                simple_input_field(field.name().to_owned(), InputType::list(InputType::string()), None).optional()
+            })
+            .collect()
+    });
+
+    Some(input_field(args::ELEMENT_PATH, vec![InputType::object(input_object)], None).optional())
 }
 
 /// Prisma Lossless fork (H-7): `unnest: { <Json field>: true }` on PostgreSQL, for models with

@@ -56,6 +56,13 @@ fn resolve_query(
         UNDERSCORE_SUM => AggregationSelection::Sum(resolve_fields(model, field)),
         UNDERSCORE_MIN => AggregationSelection::Min(resolve_fields(model, field)),
         UNDERSCORE_MAX => AggregationSelection::Max(resolve_fields(model, field)),
+        // Prisma Lossless fork (H-4); `elementPath` is applied by `apply_element_paths`.
+        UNDERSCORE_ELEMENT_COUNT => AggregationSelection::ElementCount(resolve_fields(model, field)),
+        UNDERSCORE_ELEMENT_SUM => {
+            let fields = resolve_fields(model, field);
+            let element_paths = vec![Vec::new(); fields.len()];
+            AggregationSelection::ElementSum { fields, element_paths }
+        }
 
         name => AggregationSelection::Field(model.fields().find_from_scalar(name).unwrap()),
     };
@@ -108,4 +115,55 @@ fn collect_selection_tree(fields: &[FieldPair<'_>]) -> Vec<(String, Option<Vec<S
             )
         })
         .collect()
+}
+
+/// Prisma Lossless fork (H-4): applies the `elementPath` argument, `{ <Json field>: [String] }`, to the
+/// `_elementSum` selection. A path for a field `_elementSum` does not select is refused (it would be
+/// ignored).
+fn apply_element_paths(
+    selectors: &mut [AggregationSelection],
+    element_path: Option<crate::ParsedInputValue<'_>>,
+) -> QueryGraphBuilderResult<()> {
+    let Some(element_path) = element_path else {
+        return Ok(());
+    };
+    let map: crate::ParsedInputMap<'_> = element_path.try_into()?;
+
+    for (name, value) in map {
+        let path = match value.try_into()? {
+            query_structure::PrismaValue::List(items) => items
+                .into_iter()
+                .map(|item| match item {
+                    query_structure::PrismaValue::String(segment) => Ok(segment),
+                    _ => Err(QueryGraphBuilderError::InputError(format!(
+                        "`elementPath`: the path of `{name}` must be a list of strings."
+                    ))),
+                })
+                .collect::<QueryGraphBuilderResult<Vec<_>>>()?,
+            _ => {
+                return Err(QueryGraphBuilderError::InputError(format!(
+                    "`elementPath`: the path of `{name}` must be a list of strings."
+                )));
+            }
+        };
+
+        let slot = selectors.iter_mut().find_map(|selection| match selection {
+            AggregationSelection::ElementSum { fields, element_paths } => fields
+                .iter()
+                .position(|field| field.name() == name)
+                .map(|position| &mut element_paths[position]),
+            _ => None,
+        });
+
+        match slot {
+            Some(slot) => *slot = path,
+            None => {
+                return Err(QueryGraphBuilderError::InputError(format!(
+                    "`elementPath` names `{name}`, which `_elementSum` does not select."
+                )));
+            }
+        }
+    }
+
+    Ok(())
 }

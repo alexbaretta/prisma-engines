@@ -347,6 +347,29 @@ fn apply_aggregate_selections(
     col_style: ColumnStyle,
 ) -> Select<'static> {
     match selection {
+        // Prisma Lossless fork (H-4).
+        AggregationSelection::ElementCount(fields) => {
+            fields
+                .iter()
+                .zip(selection.identifiers())
+                .fold(select, |select, (field, identifier)| {
+                    select.value(
+                        json_array_elements_count(field.as_column_with_style(ctx, col_style))
+                            .alias(identifier.db_alias().into_owned()),
+                    )
+                })
+        }
+        AggregationSelection::ElementSum { fields, element_paths } => fields
+            .iter()
+            .zip(element_paths)
+            .zip(selection.identifiers())
+            .fold(select, |select, ((field, path), identifier)| {
+                select.value(
+                    json_array_elements_sum(field.as_column_with_style(ctx, col_style), path.clone())
+                        .alias(identifier.db_alias().into_owned()),
+                )
+            }),
+
         AggregationSelection::Field(field) => {
             select.column(field.as_column_with_style(ctx, col_style).set_is_selected(true))
         }
@@ -428,6 +451,8 @@ fn extract_columns(model: &Model, selections: &[AggregationSelection], ctx: &Con
             AggregationSelection::Sum(fields) => fields.clone(),
             AggregationSelection::Min(fields) => fields.clone(),
             AggregationSelection::Max(fields) => fields.clone(),
+            AggregationSelection::ElementCount(fields) => fields.clone(),
+            AggregationSelection::ElementSum { fields, .. } => fields.clone(),
         })
         .unique_by(|field| field.db_name().to_owned())
         .collect();

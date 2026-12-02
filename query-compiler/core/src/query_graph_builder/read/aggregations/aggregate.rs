@@ -1,8 +1,12 @@
 use super::*;
-use crate::{AggregateRecordsQuery, query_document::ParsedField};
+use crate::{AggregateRecordsQuery, ArgumentListLookup, query_document::ParsedField};
 use query_structure::{Model, RelationLoadStrategy};
 
-pub(crate) fn aggregate(field: ParsedField<'_>, model: Model) -> QueryGraphBuilderResult<ReadQuery> {
+pub(crate) fn aggregate(mut field: ParsedField<'_>, model: Model) -> QueryGraphBuilderResult<ReadQuery> {
+    let element_path = field
+        .arguments
+        .lookup(schema::constants::args::ELEMENT_PATH)
+        .map(|arg| arg.value);
     let name = field.name;
     let alias = field.alias;
     let model = model;
@@ -20,10 +24,11 @@ pub(crate) fn aggregate(field: ParsedField<'_>, model: Model) -> QueryGraphBuild
         ));
     }
 
-    let selectors: Vec<_> = nested_fields
+    let mut selectors: Vec<_> = nested_fields
         .into_iter()
         .map(|field| resolve_query(field, &model, true))
         .collect::<QueryGraphBuilderResult<_>>()?;
+    apply_element_paths(&mut selectors, element_path)?;
 
     Ok(ReadQuery::AggregateRecordsQuery(AggregateRecordsQuery {
         name,

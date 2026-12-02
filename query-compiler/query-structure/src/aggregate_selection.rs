@@ -31,6 +31,18 @@ pub enum AggregationSelection {
 
     /// Compute maximum for each field contained.
     Max(Vec<ScalarFieldRef>),
+
+    /// Prisma Lossless fork (H-4): the number of elements of each `Json` field's array, summed over
+    /// the rows (0 for no rows; a value that is not an array counts 0).
+    ElementCount(Vec<ScalarFieldRef>),
+
+    /// Prisma Lossless fork (H-4): the exact (`numeric`) sum of each `Json` field's array elements, or
+    /// of the value at `element_paths[i]` inside each element, summed over the rows. `fields` and
+    /// `element_paths` align (an empty path sums the elements themselves).
+    ElementSum {
+        fields: Vec<ScalarFieldRef>,
+        element_paths: Vec<Vec<String>>,
+    },
 }
 
 impl AggregationSelection {
@@ -48,6 +60,12 @@ impl AggregationSelection {
             }
             AggregationSelection::Max(fields) => {
                 Either::Left(self.map_field_types(fields, |t| t, |_| FieldArity::Required))
+            }
+            AggregationSelection::ElementCount(fields) => {
+                Either::Left(self.map_field_types(fields, |_| TypeIdentifier::Int, |_| FieldArity::Required))
+            }
+            AggregationSelection::ElementSum { fields, .. } => {
+                Either::Left(self.map_field_types(fields, |_| TypeIdentifier::Decimal, |_| FieldArity::Required))
             }
 
             AggregationSelection::Average(fields) => Either::Left(self.map_field_types(
@@ -79,6 +97,8 @@ impl AggregationSelection {
             AggregationSelection::Sum(_) => Some("_sum"),
             AggregationSelection::Min(_) => Some("_min"),
             AggregationSelection::Max(_) => Some("_max"),
+            AggregationSelection::ElementCount(_) => Some("_elementCount"),
+            AggregationSelection::ElementSum { .. } => Some("_elementSum"),
         }
     }
 

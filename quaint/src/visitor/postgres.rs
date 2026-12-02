@@ -167,6 +167,41 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         self.write(if trunc.utc { ", 'UTC')" } else { ")" })
     }
 
+    fn visit_json_array_elements_aggregate(&mut self, aggregate: JsonArrayElementsAggregate<'a>) -> visitor::Result {
+        let mut exprs = aggregate.exprs.into_iter();
+        let Some(array) = exprs.next() else {
+            unreachable!("json_array_elements aggregates take an array")
+        };
+        // The array guarded so a non-array is NULL: no length, no elements.
+        let guarded = |this: &mut Self, array: Expression<'a>| -> visitor::Result {
+            this.write("CASE WHEN JSONB_TYPEOF(")?;
+            this.visit_expression(array.clone())?;
+            this.write(") = 'array' THEN ")?;
+            this.visit_expression(array)?;
+            this.write(" END")
+        };
+
+        match aggregate.kind {
+            JsonArrayElementsAggregateKind::Count => {
+                self.write("COALESCE(SUM(jsonb_array_length(")?;
+                guarded(self, array)?;
+                self.write(")), 0)")
+            }
+            JsonArrayElementsAggregateKind::Sum => {
+                self.write(r#"SUM((SELECT SUM(("__prisma_e"."v" #>> ARRAY["#)?;
+                for (i, segment) in exprs.enumerate() {
+                    if i > 0 {
+                        self.write(",")?;
+                    }
+                    self.visit_expression(segment)?;
+                }
+                self.write("]::text[])::numeric) FROM jsonb_array_elements(")?;
+                guarded(self, array)?;
+                self.write(r#") AS "__prisma_e"("v")))"#)
+            }
+        }
+    }
+
     fn visit_json_array_elements(&mut self, elements: JsonArrayElements<'a>) -> visitor::Result {
         // jsonb_array_elements fails on a non-array: scan NULL (no elements) instead.
         self.write("jsonb_array_elements(CASE WHEN JSONB_TYPEOF(")?;

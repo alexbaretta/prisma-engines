@@ -98,3 +98,51 @@ where
             .collect()
     }))
 }
+
+/// Prisma Lossless fork (H-4): the non-list `Json` fields, on PostgreSQL only (the fields of
+/// `_elementCount` and `_elementSum`).
+pub(crate) fn collect_element_aggregate_fields(ctx: &QuerySchema, container: &ParentContainer) -> Vec<ScalarField> {
+    if ctx.connector.flavour() != psl::datamodel_connector::Flavour::Postgres {
+        return Vec::new();
+    }
+    container
+        .fields()
+        .into_iter()
+        .filter_map(|field| match field {
+            ModelField::Scalar(sf) if !sf.is_list() && sf.type_identifier() == TypeIdentifier::Json => Some(sf),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Prisma Lossless fork (H-4): `_elementCount` (Int) and `_elementSum` (Decimal) over the elements
+/// of `Json` arrays.
+pub(crate) fn element_aggregation_fields<'a>(ctx: &'a QuerySchema, model: &Model) -> Vec<OutputField<'a>> {
+    let json_fields = collect_element_aggregate_fields(ctx, &model.clone().into());
+    let mut fields = Vec::new();
+    append_opt(
+        &mut fields,
+        aggregation_field(
+            ctx,
+            constants::aggregations::UNDERSCORE_ELEMENT_COUNT,
+            model,
+            json_fields.clone(),
+            |_, _| OutputType::non_list(OutputType::int()),
+            std::convert::identity,
+            true,
+        ),
+    );
+    append_opt(
+        &mut fields,
+        aggregation_field(
+            ctx,
+            constants::aggregations::UNDERSCORE_ELEMENT_SUM,
+            model,
+            json_fields,
+            |_, _| OutputType::non_list(OutputType::decimal()),
+            std::convert::identity,
+            false,
+        ),
+    );
+    fields
+}

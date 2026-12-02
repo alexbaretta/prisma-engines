@@ -24,15 +24,17 @@ pub(crate) fn group_by(mut field: ParsedField<'_>, model: Model) -> QueryGraphBu
     if let Some(unnest_arg) = field.arguments.lookup(args::UNNEST) {
         group_keys.extend(extract_unnest(unnest_arg.value, &model)?);
     }
+    let element_path = field.arguments.lookup(args::ELEMENT_PATH).map(|arg| arg.value);
 
     let args = extractors::extract_query_args(field.arguments, &model)?;
     let nested_fields = field.nested_fields.unwrap().fields;
     let selection_order = collect_selection_tree(&nested_fields);
 
-    let selectors: Vec<_> = nested_fields
+    let mut selectors: Vec<_> = nested_fields
         .into_iter()
         .map(|field| resolve_query(field, &model, false))
         .collect::<QueryGraphBuilderResult<_>>()?;
+    apply_element_paths(&mut selectors, element_path)?;
 
     verify_selections(&selectors, &group_by)
         .and_then(|_| verify_orderings(&args.order_by, &group_by))
