@@ -25,6 +25,12 @@ pub mod args {
     pub const ELEMENT_PATH: &str = "elementPath";
     /// Prisma Lossless fork (H-12 P1).
     pub const METRICS: &str = "metrics";
+    /// Prisma Lossless fork (H-12 P3).
+    pub const KEYSET_AFTER: &str = "keysetAfter";
+    /// Prisma Lossless fork (H-12 P3).
+    pub const OR_STRATEGY: &str = "orStrategy";
+    /// Prisma Lossless fork (H-12 P3): the branches of `orStrategy`.
+    pub const UNION: &str = "union";
     pub const HAVING: &str = "having";
 
     pub const DISTINCT: &str = "distinct";
@@ -166,6 +172,8 @@ pub mod ordering {
 
     // Full-text-search specifics
     pub const UNDERSCORE_RELEVANCE: &str = "_relevance";
+    // Prisma Lossless fork (H-12 P3): ordering by COALESCE of fields (PostgreSQL).
+    pub const UNDERSCORE_COALESCE: &str = "_coalesce";
     pub const SEARCH: &str = "search";
     pub const SORT: &str = "sort";
     pub const NULLS: &str = "nulls";

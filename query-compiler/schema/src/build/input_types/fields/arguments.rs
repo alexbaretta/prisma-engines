@@ -446,3 +446,35 @@ pub(crate) fn metrics_argument<'a>(ctx: &'a QuerySchema, model: &Model) -> Optio
         .optional(),
     )
 }
+
+/// Prisma Lossless fork (H-12 P3): the root findMany arguments `keysetAfter` (a list of the orderBy
+/// key values, declared as Json since their types differ; the engine converts each to its key's
+/// type) and `orStrategy: { union: [{ orderBy }, ..] }`, PostgreSQL only.
+pub(crate) fn keyset_arguments<'a>(ctx: &'a QuerySchema, model: &Model) -> Vec<InputField<'a>> {
+    if !ctx.connector.is_postgres() {
+        return Vec::new();
+    }
+
+    let order_by_options = OrderByOptions {
+        include_relations: true,
+        include_scalar_aggregations: false,
+        include_full_text_search: ctx.can_full_text_search(),
+    };
+    let branch_model = model.clone();
+    let mut branch = init_input_object_type(Identifier::new_prisma(format!("{}OrUnionBranchInput", model.name())));
+    branch.set_fields(move || vec![order_by_argument(ctx, branch_model.into(), order_by_options).required()]);
+
+    let mut strategy = init_input_object_type(Identifier::new_prisma(format!("{}OrStrategyInput", model.name())));
+    strategy.set_fields(move || {
+        vec![simple_input_field(
+            args::UNION,
+            InputType::list(InputType::object(branch)),
+            None,
+        )]
+    });
+
+    vec![
+        input_field(args::KEYSET_AFTER, vec![InputType::list(InputType::json())], None).optional(),
+        input_field(args::OR_STRATEGY, vec![InputType::object(strategy)], None).optional(),
+    ]
+}

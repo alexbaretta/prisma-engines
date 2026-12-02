@@ -602,6 +602,8 @@ fn order_by_selection(rs: &RelationSelection) -> FieldSelection {
                 }
             }
             OrderBy::Relevance(x) => x.fields.clone(),
+            // Prisma Lossless fork (H-12 P3).
+            OrderBy::Coalesce(x) => x.fields.clone(),
             // Select the linking fields of the first hop so that the outer select can perform a join to traverse the relation.
             // This is necessary because the order by is done on a different join. The following hops are handled by the order by builder.
             // Prisma Lossless fork (F-3): the first hop of the whole path, which is the aggregated relation itself when there

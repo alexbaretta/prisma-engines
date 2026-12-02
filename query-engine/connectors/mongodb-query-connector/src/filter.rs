@@ -94,6 +94,9 @@ impl MongoFilterVisitor {
             Filter::Aggregation(filter) => self.visit_aggregation_filter(filter)?,
             Filter::Composite(filter) => self.visit_composite_filter(filter)?,
             Filter::BoolFilter(_) => unimplemented!("MongoDB boolean filter."),
+            Filter::Keyset(_) | Filter::OrUnion(_) => {
+                unreachable!("the query schema offers keysetAfter and orStrategy (H-12 P3) only on PostgreSQL")
+            }
         };
 
         Ok(filter_pair)

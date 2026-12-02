@@ -124,10 +124,13 @@ fn find_many_field(ctx: &QuerySchema, model: Model) -> OutputField<'_> {
     field(
         field_name,
         move || {
-            arguments::ManyRecordsSelectionArgumentsBuilder::new(ctx, model)
+            let keyset = arguments::keyset_arguments(ctx, &model);
+            let mut args = arguments::ManyRecordsSelectionArgumentsBuilder::new(ctx, model)
                 .include_distinct()
                 .include_relation_load_strategy()
-                .build()
+                .build();
+            args.extend(keyset);
+            args
         },
         OutputType::list(InnerOutputType::Object(object_type)),
         Some(QueryInfo {

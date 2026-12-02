@@ -50,6 +50,18 @@
         "typeNames": [
           "RelationLoadStrategy"
         ]
+      },
+      {
+        "name": "keysetAfter",
+        "typeNames": [
+          "Json[]"
+        ]
+      },
+      {
+        "name": "orStrategy",
+        "typeNames": [
+          "UserOrStrategyInput"
+        ]
       }
     ],
     "selectionPath": [

@@ -29,6 +29,8 @@ pub enum OrderBy {
     ScalarAggregation(OrderByScalarAggregation),
     ToManyAggregation(OrderByToManyAggregation),
     Relevance(OrderByRelevance),
+    /// Prisma Lossless fork (H-12 P3): by `COALESCE(f1, f2, ..)` (PostgreSQL).
+    Coalesce(OrderByCoalesce),
 }
 
 impl OrderBy {
@@ -38,6 +40,7 @@ impl OrderBy {
             OrderBy::ToManyAggregation(o) => Some(&o.path),
             OrderBy::ScalarAggregation(_) => None,
             OrderBy::Relevance(_) => None,
+            OrderBy::Coalesce(_) => None,
         }
     }
 
@@ -47,6 +50,7 @@ impl OrderBy {
             OrderBy::ScalarAggregation(o) => o.sort_order,
             OrderBy::ToManyAggregation(o) => o.sort_order,
             OrderBy::Relevance(o) => o.sort_order,
+            OrderBy::Coalesce(o) => o.sort_order,
         }
     }
 
@@ -56,6 +60,7 @@ impl OrderBy {
             OrderBy::ScalarAggregation(o) => Some(o.field.clone()),
             OrderBy::ToManyAggregation(_) => None,
             OrderBy::Relevance(_) => None,
+            OrderBy::Coalesce(_) => None,
         }
     }
 
@@ -230,6 +235,13 @@ impl OrderByToManyAggregation {
             .last()
             .expect("An order by relation aggregation has to have at least one hop")
     }
+}
+
+/// Prisma Lossless fork (H-12 P3): ordering by the first non-null of `fields` (one scalar type).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct OrderByCoalesce {
+    pub fields: Vec<ScalarFieldRef>,
+    pub sort_order: SortOrder,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

@@ -11,9 +11,11 @@ use std::convert::TryInto;
 /// e.g. that the query schema guarantees that required fields are present.
 /// Errors occur if conversions fail.
 pub fn extract_query_args(
-    arguments: Vec<ParsedArgument<'_>>,
+    mut arguments: Vec<ParsedArgument<'_>>,
     model: &Model,
 ) -> QueryGraphBuilderResult<QueryArguments> {
+    // Prisma Lossless fork (H-12 P3): applied once the other arguments are known.
+    let keyset = super::keyset::KeysetArguments::take_from(&mut arguments);
     let query_args = arguments.into_iter().try_fold(
         QueryArguments::new(model.clone()),
         |result, arg| -> QueryGraphBuilderResult<QueryArguments> {
@@ -67,11 +69,15 @@ pub fn extract_query_args(
         },
     )?;
 
+    let query_args = super::keyset::apply_keyset_arguments(query_args, keyset, model)?;
     finalize_arguments(query_args, model)
 }
 
 /// Extracts order by conditions in order of appearance.
-fn extract_order_by(container: &ParentContainer, value: ParsedInputValue<'_>) -> QueryGraphBuilderResult<Vec<OrderBy>> {
+pub(super) fn extract_order_by(
+    container: &ParentContainer,
+    value: ParsedInputValue<'_>,
+) -> QueryGraphBuilderResult<Vec<OrderBy>> {
     match value {
         ParsedInputValue::List(list) => list
             .into_iter()
@@ -100,6 +106,13 @@ fn process_order_object(
     match object.into_iter().next() {
         None => Ok(None),
         Some((field_name, field_value)) => {
+            // Prisma Lossless fork (H-12 P3).
+            if field_name.as_ref() == ordering::UNDERSCORE_COALESCE {
+                let object: ParsedInputMap<'_> = field_value.try_into()?;
+
+                return extract_order_by_coalesce(container, object, path).map(Some);
+            }
+
             if field_name.as_ref() == ordering::UNDERSCORE_RELEVANCE {
                 let object: ParsedInputMap<'_> = field_value.try_into()?;
 
@@ -201,6 +214,49 @@ fn process_order_object(
             }
         }
     }
+}
+
+/// Prisma Lossless fork (H-12 P3): `_coalesce: { fields, sort }` over fields of one scalar type, on
+/// the model itself (not through a relation).
+fn extract_order_by_coalesce(
+    container: &ParentContainer,
+    mut object: ParsedInputMap<'_>,
+    path: Vec<OrderByHop>,
+) -> QueryGraphBuilderResult<OrderBy> {
+    if !path.is_empty() {
+        return Err(QueryGraphBuilderError::InputError(
+            "`_coalesce` orders by fields of the model itself, not through a relation.".to_owned(),
+        ));
+    }
+    let (sort_order, _) = extract_order_by_args(object.swap_remove(ordering::SORT).unwrap())?;
+    let fields: Vec<ParsedInputValue<'_>> = object
+        .swap_remove(ordering::FIELDS)
+        .expect("the query schema requires `_coalesce.fields`")
+        .try_into()?;
+    // The model's ScalarFieldEnum parses each name into its field.
+    let fields = fields
+        .into_iter()
+        .map(|field| match field {
+            ParsedInputValue::ScalarField(sf) if !sf.is_list() && container.find_field(sf.name()).is_some() => Ok(sf),
+            other => Err(QueryGraphBuilderError::InputError(format!(
+                "`_coalesce`: {other:?} is not a scalar field of the model."
+            ))),
+        })
+        .collect::<QueryGraphBuilderResult<Vec<ScalarFieldRef>>>()?;
+    match fields.split_first() {
+        Some((first, rest))
+            if rest.iter().all(|field| {
+                field.type_identifier() == first.type_identifier()
+                    && field.native_type().map(|nt| nt.name().to_owned())
+                        == first.native_type().map(|nt| nt.name().to_owned())
+            }) => {}
+        _ => {
+            return Err(QueryGraphBuilderError::InputError(
+                "`_coalesce` needs at least one field, all of one scalar type.".to_owned(),
+            ));
+        }
+    }
+    Ok(OrderBy::Coalesce(OrderByCoalesce { fields, sort_order }))
 }
 
 fn extract_order_by_relevance(

@@ -546,6 +546,20 @@ mod tests {
                             }
                           ],
                           "isParameterizable": false
+                        },
+                        {
+                          "name": "_coalesce",
+                          "isRequired": false,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "AOrderByCoalesceInput",
+                              "namespace": "prisma",
+                              "location": "inputObjectTypes",
+                              "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
                         }
                       ]
                     },
@@ -660,6 +674,29 @@ mod tests {
                               "namespace": "prisma",
                               "location": "inputObjectTypes",
                               "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
+                        }
+                      ]
+                    },
+                    {
+                      "name": "AOrStrategyInput",
+                      "constraints": {
+                        "maxNumFields": null,
+                        "minNumFields": null
+                      },
+                      "fields": [
+                        {
+                          "name": "union",
+                          "isRequired": true,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "AOrUnionBranchInput",
+                              "namespace": "prisma",
+                              "location": "inputObjectTypes",
+                              "isList": true
                             }
                           ],
                           "isParameterizable": false
@@ -1037,6 +1074,20 @@ mod tests {
                             }
                           ],
                           "isParameterizable": false
+                        },
+                        {
+                          "name": "_coalesce",
+                          "isRequired": false,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "BOrderByCoalesceInput",
+                              "namespace": "prisma",
+                              "location": "inputObjectTypes",
+                              "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
                         }
                       ]
                     },
@@ -1142,6 +1193,29 @@ mod tests {
                               "type": "Null",
                               "location": "scalar",
                               "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
+                        }
+                      ]
+                    },
+                    {
+                      "name": "BOrStrategyInput",
+                      "constraints": {
+                        "maxNumFields": null,
+                        "minNumFields": null
+                      },
+                      "fields": [
+                        {
+                          "name": "union",
+                          "isRequired": true,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "BOrUnionBranchInput",
+                              "namespace": "prisma",
+                              "location": "inputObjectTypes",
+                              "isList": true
                             }
                           ],
                           "isParameterizable": false
@@ -2157,6 +2231,75 @@ mod tests {
                       ]
                     },
                     {
+                      "name": "AOrderByCoalesceInput",
+                      "meta": {
+                        "grouping": "A"
+                      },
+                      "constraints": {
+                        "maxNumFields": null,
+                        "minNumFields": null
+                      },
+                      "fields": [
+                        {
+                          "name": "fields",
+                          "isRequired": true,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "AScalarFieldEnum",
+                              "namespace": "prisma",
+                              "location": "enumTypes",
+                              "isList": true
+                            }
+                          ],
+                          "isParameterizable": false
+                        },
+                        {
+                          "name": "sort",
+                          "isRequired": true,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "SortOrder",
+                              "namespace": "prisma",
+                              "location": "enumTypes",
+                              "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
+                        }
+                      ]
+                    },
+                    {
+                      "name": "AOrUnionBranchInput",
+                      "constraints": {
+                        "maxNumFields": null,
+                        "minNumFields": null
+                      },
+                      "fields": [
+                        {
+                          "name": "orderBy",
+                          "isRequired": true,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "AOrderByWithRelationInput",
+                              "namespace": "prisma",
+                              "location": "inputObjectTypes",
+                              "isList": true
+                            },
+                            {
+                              "type": "AOrderByWithRelationInput",
+                              "namespace": "prisma",
+                              "location": "inputObjectTypes",
+                              "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
+                        }
+                      ]
+                    },
+                    {
                       "name": "ACountOrderByAggregateInput",
                       "meta": {
                         "grouping": "A"
@@ -2593,6 +2736,75 @@ mod tests {
                             {
                               "type": "Null",
                               "location": "scalar",
+                              "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
+                        }
+                      ]
+                    },
+                    {
+                      "name": "BOrderByCoalesceInput",
+                      "meta": {
+                        "grouping": "B"
+                      },
+                      "constraints": {
+                        "maxNumFields": null,
+                        "minNumFields": null
+                      },
+                      "fields": [
+                        {
+                          "name": "fields",
+                          "isRequired": true,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "BScalarFieldEnum",
+                              "namespace": "prisma",
+                              "location": "enumTypes",
+                              "isList": true
+                            }
+                          ],
+                          "isParameterizable": false
+                        },
+                        {
+                          "name": "sort",
+                          "isRequired": true,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "SortOrder",
+                              "namespace": "prisma",
+                              "location": "enumTypes",
+                              "isList": false
+                            }
+                          ],
+                          "isParameterizable": false
+                        }
+                      ]
+                    },
+                    {
+                      "name": "BOrUnionBranchInput",
+                      "constraints": {
+                        "maxNumFields": null,
+                        "minNumFields": null
+                      },
+                      "fields": [
+                        {
+                          "name": "orderBy",
+                          "isRequired": true,
+                          "isNullable": false,
+                          "inputTypes": [
+                            {
+                              "type": "BOrderByWithRelationInput",
+                              "namespace": "prisma",
+                              "location": "inputObjectTypes",
+                              "isList": true
+                            },
+                            {
+                              "type": "BOrderByWithRelationInput",
+                              "namespace": "prisma",
+                              "location": "inputObjectTypes",
                               "isList": false
                             }
                           ],
@@ -4753,6 +4965,33 @@ mod tests {
                                 }
                               ],
                               "isParameterizable": false
+                            },
+                            {
+                              "name": "keysetAfter",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "Json",
+                                  "location": "scalar",
+                                  "isList": true
+                                }
+                              ],
+                              "isParameterizable": false
+                            },
+                            {
+                              "name": "orStrategy",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "AOrStrategyInput",
+                                  "namespace": "prisma",
+                                  "location": "inputObjectTypes",
+                                  "isList": false
+                                }
+                              ],
+                              "isParameterizable": false
                             }
                           ],
                           "isNullable": false,
@@ -5326,6 +5565,33 @@ mod tests {
                                   "namespace": "prisma",
                                   "location": "enumTypes",
                                   "isList": true
+                                }
+                              ],
+                              "isParameterizable": false
+                            },
+                            {
+                              "name": "keysetAfter",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "Json",
+                                  "location": "scalar",
+                                  "isList": true
+                                }
+                              ],
+                              "isParameterizable": false
+                            },
+                            {
+                              "name": "orStrategy",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "BOrStrategyInput",
+                                  "namespace": "prisma",
+                                  "location": "inputObjectTypes",
+                                  "isList": false
                                 }
                               ],
                               "isParameterizable": false

@@ -71,6 +71,11 @@ pub(crate) fn order_by_object_type(
             append_opt(&mut fields, order_by_field_text_search(container.clone()))
         }
 
+        // Prisma Lossless fork (H-12 P3): `_coalesce: { fields, sort }`, PostgreSQL models.
+        if options.include_relations && ctx.connector.is_postgres() {
+            append_opt(&mut fields, order_by_field_coalesce(&container));
+        }
+
         fields
     });
     input_object
@@ -246,6 +251,23 @@ fn order_by_to_many_aggregate_object_type<'a>(container: &ParentContainer) -> In
         vec![simple_input_field(aggregations::UNDERSCORE_COUNT, sort_order_enum, None).optional()]
     });
     input_object
+}
+
+/// Prisma Lossless fork (H-12 P3): `_coalesce: { fields: [<scalar field>, ..], sort }`, ordering by
+/// the first non-null of the fields (one scalar type, checked when the query is built).
+fn order_by_field_coalesce<'a>(container: &ParentContainer) -> Option<InputField<'a>> {
+    let model = container.as_model()?;
+    let ident = Identifier::new_prisma(format!("{}OrderByCoalesceInput", model.name()));
+    let mut input_object = init_input_object_type(ident);
+    input_object.set_container(container.clone());
+    input_object.set_fields(move || {
+        let fields_enum_type = InputType::enum_type(enum_types::model_field_enum(&model));
+        vec![
+            simple_input_field(ordering::FIELDS, InputType::list(fields_enum_type), None),
+            simple_input_field(ordering::SORT, InputType::Enum(sort_order_enum()), None),
+        ]
+    });
+    Some(simple_input_field(ordering::UNDERSCORE_COALESCE, InputType::object(input_object), None).optional())
 }
 
 fn order_by_field_text_search<'a>(container: ParentContainer) -> Option<InputField<'a>> {

@@ -330,6 +330,9 @@ impl FilterVisitorExt for FilterVisitor {
             Filter::ScalarList(filter) => (self.visit_scalar_list_filter(filter, ctx), None),
             Filter::Empty => (ConditionTree::NoCondition, None),
             Filter::Composite(_) => unimplemented!("SQL connectors do not support composites yet."),
+            // Prisma Lossless fork (H-12 P3).
+            Filter::Keyset(filter) => (keyset_condition(&filter, self.parent_alias(), ctx), None),
+            Filter::OrUnion(filter) => (self.visit_or_union_filter(filter, ctx), None),
         }
     }
 
@@ -1321,6 +1324,98 @@ fn json_key(key: PrismaValue) -> Expression<'static> {
         )
         .into(),
         other => unreachable!("the query schema accepts a string key, found {other:?}"),
+    }
+}
+
+/// Prisma Lossless fork (H-12 P3): the expression of a keyset key, on the table aliased `alias`.
+fn keyset_key_expression(key: &KeysetKey, alias: Option<Alias>, ctx: &Context<'_>) -> Expression<'static> {
+    match key {
+        KeysetKey::Field(field) => field.aliased_col(alias, ctx).into(),
+        KeysetKey::Coalesce(fields) => coalesce(
+            fields
+                .iter()
+                .map(|field| Expression::from(field.aliased_col(alias, ctx)))
+                .collect::<Vec<_>>(),
+        )
+        .into(),
+    }
+}
+
+/// Prisma Lossless fork (H-12 P3): `(k1, k2, ..) > (v1, v2, ..)` (`<` descending).
+fn keyset_condition(filter: &KeysetFilter, alias: Option<Alias>, ctx: &Context<'_>) -> ConditionTree<'static> {
+    let keys: Vec<Expression<'static>> = filter
+        .keys
+        .iter()
+        .map(|key| keyset_key_expression(key, alias, ctx))
+        .collect();
+    let values: Vec<Expression<'static>> = filter
+        .keys
+        .iter()
+        .zip(&filter.values)
+        .map(|(key, value)| convert_pv(&key.fields()[0], value.clone(), ctx))
+        .collect();
+    let (keys, values) = (Row::from(keys), Row::from(values));
+    let comparison = match filter.sort_order {
+        SortOrder::Ascending => keys.greater_than(values),
+        SortOrder::Descending => keys.less_than(values),
+    };
+    ConditionTree::single(comparison)
+}
+
+impl FilterVisitor {
+    /// Prisma Lossless fork (H-12 P3): `pk IN (SELECT pk FROM (<branch 1>) AS b0 UNION ALL ..)`, each
+    /// branch `SELECT pk FROM t WHERE <branch filter> ORDER BY <branch keys> LIMIT take` over its own
+    /// table (its filter is rendered without the outer alias). The IN removes a row two branches
+    /// return.
+    fn visit_or_union_filter(&mut self, filter: OrUnionFilter, ctx: &Context<'_>) -> ConditionTree<'static> {
+        let OrUnionFilter {
+            primary_key,
+            branches,
+            take,
+        } = filter;
+        let model = primary_key[0]
+            .container()
+            .as_model()
+            .expect("an OR union filters a model");
+
+        let selects = branches.into_iter().enumerate().map(|(index, branch)| {
+            let alias = format!("__prisma_branch{index}");
+            let condition = FilterVisitor::without_top_level_joins()
+                .visit_filter(branch.filter, ctx)
+                .0;
+            let ordered = branch
+                .order_by
+                .iter()
+                .fold(
+                    Select::from_table(model.as_table(ctx))
+                        .columns(primary_key.iter().map(|field| field.as_column(ctx)))
+                        .so_that(condition),
+                    |select, (key, sort_order)| {
+                        let key = keyset_key_expression(key, None, ctx);
+                        let order = match sort_order {
+                            SortOrder::Ascending => Order::Asc,
+                            SortOrder::Descending => Order::Desc,
+                        };
+                        select.order_by((key, Some(order)))
+                    },
+                )
+                .limit(take as usize);
+            Select::from_table(Table::from(ordered).alias(alias.clone())).columns(
+                primary_key
+                    .iter()
+                    .map(|field| Column::from((alias.clone(), field.db_name().to_owned()))),
+            )
+        });
+
+        let mut selects = selects.collect::<Vec<_>>().into_iter();
+        let first = selects.next().expect("an OR union has branches");
+        let union = selects.fold(Union::new(first), |union, select| union.all(select));
+
+        let pk: Vec<Expression<'static>> = primary_key
+            .iter()
+            .map(|field| field.aliased_col(self.parent_alias(), ctx).into())
+            .collect();
+        ConditionTree::single(Row::from(pk).in_selection(union))
     }
 }
 

@@ -54,6 +54,7 @@ impl OrderByBuilder {
                     reachable_only_with_capability!(ConnectorCapability::NativeFullTextSearch);
                     self.build_order_relevance(order_by, needs_reversed_order, ctx)
                 }
+                OrderBy::Coalesce(order_by) => self.build_order_coalesce(order_by, needs_reversed_order, ctx),
             })
             .collect_vec()
     }
@@ -81,6 +82,29 @@ impl OrderByBuilder {
             order_column,
             order_definition,
             joins,
+        }
+    }
+
+    /// Prisma Lossless fork (H-12 P3): `COALESCE(f1, f2, ..)` over the model's (or the parent join's)
+    /// columns.
+    fn build_order_coalesce(
+        &mut self,
+        order_by: &OrderByCoalesce,
+        needs_reversed_order: bool,
+        ctx: &Context<'_>,
+    ) -> OrderByDefinition {
+        let columns: Vec<Expression<'static>> = order_by
+            .fields
+            .iter()
+            .map(|field| field.as_column(ctx).opt_table(self.parent_alias.clone()).into())
+            .collect();
+        let order_column: Expression<'static> = coalesce(columns).into();
+        let order: Option<Order> = Some(into_order(&order_by.sort_order, None, needs_reversed_order));
+
+        OrderByDefinition {
+            order_definition: (order_column.clone(), order),
+            order_column,
+            joins: vec![],
         }
     }
 

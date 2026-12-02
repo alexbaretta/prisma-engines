@@ -9,6 +9,7 @@ mod compare;
 mod composite;
 mod into_filter;
 mod json;
+mod keyset;
 mod list;
 mod record;
 mod relation;
@@ -18,6 +19,7 @@ pub use compare::*;
 pub use composite::*;
 pub use into_filter::*;
 pub use json::*;
+pub use keyset::*;
 pub use list::*;
 pub use record::*;
 pub use relation::*;
@@ -37,6 +39,11 @@ pub enum Filter {
     Composite(CompositeFilter),
     BoolFilter(bool),
     Aggregation(AggregationFilter),
+    /// Prisma Lossless fork (H-12 P3): the rows after a keyset (row comparison of ordering keys).
+    Keyset(KeysetFilter),
+    /// Prisma Lossless fork (H-12 P3): the rows of an OR, found as a UNION ALL of index-ordered
+    /// branches.
+    OrUnion(OrUnionFilter),
     Empty,
 }
 
@@ -226,7 +233,8 @@ impl Filter {
         use Filter::*;
         match self {
             Not(branches) | Or(branches) | And(branches) => branches.iter().any(|filter| filter.has_relations()),
-            Scalar(..) | ScalarList(..) | Composite(..) | BoolFilter(..) | Empty => false,
+            Scalar(..) | ScalarList(..) | Composite(..) | BoolFilter(..) | Keyset(..) | Empty => false,
+            OrUnion(union) => union.branches.iter().any(|branch| branch.filter.has_relations()),
             Aggregation(filter) => match filter {
                 Average(filter) | Count(filter) | Sum(filter) | Min(filter) | Max(filter) => filter.has_relations(),
             },
