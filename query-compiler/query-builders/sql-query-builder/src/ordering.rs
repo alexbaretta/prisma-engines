@@ -65,15 +65,20 @@ impl OrderByBuilder {
         ctx: &Context<'_>,
     ) -> OrderByDefinition {
         let (joins, order_column) = self.compute_joins_scalar(order_by, ctx);
+        // Prisma Lossless fork (H-5): the jsonb value at a path inside a Json field.
+        let order_column: Expression<'static> = match &order_by.json_path {
+            Some(path) => json_extract(order_column, JsonPath::array(path.clone()), false).into(),
+            None => order_column.into(),
+        };
         let order: Option<Order> = Some(into_order(
             &order_by.sort_order,
             order_by.nulls_order.as_ref(),
             needs_reversed_order,
         ));
-        let order_definition: OrderDefinition = (order_column.clone().into(), order);
+        let order_definition: OrderDefinition = (order_column.clone(), order);
 
         OrderByDefinition {
-            order_column: order_column.into(),
+            order_column,
             order_definition,
             joins,
         }

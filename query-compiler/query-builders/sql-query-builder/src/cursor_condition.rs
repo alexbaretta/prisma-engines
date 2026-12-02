@@ -457,7 +457,7 @@ fn cursor_order_def_scalar(order_by: &OrderByScalar, order_by_def: &OrderByDefin
         sort_order: order_by.sort_order,
         order_column: order_by_def.order_column.clone(),
         order_fks: fks,
-        on_nullable_fields: !order_by.field.is_required(),
+        on_nullable_fields: order_by.is_nullable(),
     }
 }
 

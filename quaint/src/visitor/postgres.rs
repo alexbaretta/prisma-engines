@@ -789,10 +789,12 @@ impl<'a> Visitor<'a> for Postgres<'a> {
             let direction = ordering.map(|dir| match dir {
                 Order::Asc => " ASC",
                 Order::Desc => " DESC",
-                Order::AscNullsFirst => "ASC NULLS FIRST",
-                Order::AscNullsLast => "ASC NULLS LAST",
-                Order::DescNullsFirst => "DESC NULLS FIRST",
-                Order::DescNullsLast => "DESC NULLS LAST",
+                // Prisma Lossless fork (H-5): a leading space, as for ASC/DESC; without it an
+                // expression ending in a word (`::jsonb`) fused with the direction (`jsonbDESC`).
+                Order::AscNullsFirst => " ASC NULLS FIRST",
+                Order::AscNullsLast => " ASC NULLS LAST",
+                Order::DescNullsFirst => " DESC NULLS FIRST",
+                Order::DescNullsLast => " DESC NULLS LAST",
             });
 
             self.visit_expression(value)?;
@@ -1020,6 +1022,16 @@ mod tests {
             format!(r#"{CLOCK_CTE}UPDATE "t" SET "exp" = {CLOCK} WHERE "exp" < {CLOCK}"#),
             sql
         );
+    }
+
+    #[test]
+    fn test_nulls_ordering_is_separated_from_an_expression() {
+        let query = Select::from_table("t").order_by((
+            Expression::from(json_extract(Column::from("doc"), JsonPath::array(["a"]), false)),
+            Some(Order::DescNullsLast),
+        ));
+        let (sql, _) = Postgres::build(query).unwrap();
+        assert!(sql.ends_with(")::jsonb DESC NULLS LAST"), "{sql}");
     }
 
     #[test]

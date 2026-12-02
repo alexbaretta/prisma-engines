@@ -251,7 +251,7 @@ impl QueryArguments {
     pub fn contains_null_cursor(&self) -> bool {
         self.cursor.is_some()
             && self.order_by.iter().any(|o| match o {
-                OrderBy::Scalar(o) => !o.field.is_required(),
+                OrderBy::Scalar(o) => o.is_nullable(),
                 _ => false,
             })
     }
@@ -291,7 +291,8 @@ impl QueryArguments {
             .order_by
             .iter()
             .filter_map(|o| match o {
-                OrderBy::Scalar(o) => Some(o),
+                // A value inside a Json document (H-5) never makes an ordering unique.
+                OrderBy::Scalar(o) if o.json_path.is_none() => Some(o),
                 _ => None,
             })
             .collect();

@@ -77,6 +77,24 @@ impl OrderBy {
             path,
             sort_order,
             nulls_order,
+            json_path: None,
+        })
+    }
+
+    /// Prisma Lossless fork (H-5): ordering by the value at `json_path` inside the Json `field`.
+    pub fn scalar_json_path(
+        field: ScalarFieldRef,
+        path: Vec<OrderByHop>,
+        json_path: Vec<String>,
+        sort_order: SortOrder,
+        nulls_order: Option<NullsOrder>,
+    ) -> Self {
+        Self::Scalar(OrderByScalar {
+            field,
+            path,
+            sort_order,
+            nulls_order,
+            json_path: Some(json_path),
         })
     }
 
@@ -170,6 +188,17 @@ pub struct OrderByScalar {
     pub path: Vec<OrderByHop>,
     pub sort_order: SortOrder,
     pub nulls_order: Option<NullsOrder>,
+    /// Prisma Lossless fork (H-5): order by the value at this path inside a Json field (PostgreSQL
+    /// `#>`), not by the field itself.
+    pub json_path: Option<Vec<String>>,
+}
+
+impl OrderByScalar {
+    /// Whether the ordered value can be NULL: a nullable field, or a value inside a Json document
+    /// (a missing path is NULL).
+    pub fn is_nullable(&self) -> bool {
+        !self.field.is_required() || self.json_path.is_some()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -227,6 +256,7 @@ impl From<ScalarFieldRef> for OrderBy {
             path: vec![],
             sort_order: SortOrder::Ascending,
             nulls_order: None,
+            json_path: None,
         })
     }
 }

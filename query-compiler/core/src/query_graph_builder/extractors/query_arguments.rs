@@ -4,7 +4,7 @@ use crate::{
     query_document::{ParsedArgument, ParsedInputMap},
 };
 use query_structure::{QueryArguments, prelude::*};
-use schema::constants::{aggregations, args, ordering};
+use schema::constants::{aggregations, args, filters, ordering};
 use std::convert::TryInto;
 
 /// Expects the caller to know that it is structurally guaranteed that query arguments can be extracted,
@@ -135,6 +135,37 @@ fn process_order_object(
                     path.push((&rf).into());
 
                     process_order_object(&rf.related_model().into(), object, path, None)
+                }
+
+                // Prisma Lossless fork (H-5): `{ path, sort, nulls? }` orders by a value inside a Json field.
+                Field::Scalar(sf) if matches!(&field_value, ParsedInputValue::Map(map) if map.contains_key(filters::PATH)) =>
+                {
+                    let ParsedInputValue::Map(mut map) = field_value else {
+                        unreachable!()
+                    };
+                    let json_path = match map.swap_remove(filters::PATH).unwrap() {
+                        ParsedInputValue::List(elements) => elements
+                            .into_iter()
+                            .map(|element| {
+                                PrismaValue::try_from(element)?
+                                    .into_string()
+                                    .ok_or_else(|| QueryGraphBuilderError::InputError("`path` takes strings".into()))
+                            })
+                            .collect::<QueryGraphBuilderResult<Vec<String>>>()?,
+                        _ => {
+                            return Err(QueryGraphBuilderError::InputError(
+                                "`path` takes a list of strings".into(),
+                            ));
+                        }
+                    };
+                    let (sort_order, nulls_order) = extract_order_by_args(ParsedInputValue::Map(map))?;
+                    Ok(Some(OrderBy::scalar_json_path(
+                        sf,
+                        path,
+                        json_path,
+                        sort_order,
+                        nulls_order,
+                    )))
                 }
 
                 Field::Scalar(sf) => {

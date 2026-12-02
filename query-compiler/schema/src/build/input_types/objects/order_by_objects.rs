@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use super::*;
-use constants::{aggregations, ordering};
+use constants::{aggregations, filters, ordering};
 use output_types::aggregation;
 use query_structure::prelude::ParentContainer;
 
@@ -136,6 +136,14 @@ fn orderby_field_mapper<'a>(
                 types.push(InputType::object(sort_nulls_object_type()));
             }
 
+            // Prisma Lossless fork (H-5): order by a value inside a Json field, on PostgreSQL.
+            if sf.type_identifier() == TypeIdentifier::Json
+                && !sf.is_list()
+                && ctx.connector.flavour() == psl::datamodel_connector::Flavour::Postgres
+            {
+                types.push(InputType::object(json_path_order_object_type()));
+            }
+
             Some(input_field(sf.name().to_owned(), types, None).optional())
         }
 
@@ -160,6 +168,21 @@ fn orderby_field_mapper<'a>(
 
         _ => None,
     }
+}
+
+/// Prisma Lossless fork (H-5): `{ path: [...], sort, nulls? }`, ordering by the jsonb value at `path`.
+fn json_path_order_object_type<'a>() -> InputObjectType<'a> {
+    let ident = Identifier::new_prisma("JsonPathOrderInput");
+
+    let mut input_object = init_input_object_type(ident);
+    input_object.set_fields(|| {
+        vec![
+            simple_input_field(filters::PATH, InputType::list(InputType::string()), None),
+            simple_input_field(ordering::SORT, InputType::Enum(sort_order_enum()), None),
+            simple_input_field(ordering::NULLS, InputType::Enum(nulls_order_enum()), None).optional(),
+        ]
+    });
+    input_object
 }
 
 fn sort_nulls_object_type<'a>() -> InputObjectType<'a> {
