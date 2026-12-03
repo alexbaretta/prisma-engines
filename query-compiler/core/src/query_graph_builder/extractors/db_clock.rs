@@ -1,8 +1,8 @@
-//! Prisma Lossless fork (feature A): reading the database clock from parsed input.
+//! Prisma Lossless fork (feature A, H-13): reading a database time from parsed input.
 
 use crate::{ParsedInputMap, ParsedInputValue, QueryGraphBuilderError, QueryGraphBuilderResult};
 use psl::datamodel_connector::Flavour;
-use query_structure::{DbClock, PrismaValue, ScalarFieldRef};
+use query_structure::{DbClock, DbClockInstant, PrismaValue, ScalarFieldRef};
 use schema::{ObjectTag, constants::db_clock};
 use std::convert::TryInto;
 
@@ -11,13 +11,16 @@ pub(crate) fn is_db_clock(input: &ParsedInputValue<'_>) -> bool {
     matches!(input, ParsedInputValue::Map(map) if matches!(map.tag, Some(ObjectTag::DbClock)))
 }
 
-/// Reads the clock compared with or written to `field`. Fails on any connector but PostgreSQL:
-/// only there does `clock_timestamp()` give the time at statement execution.
+/// Reads the database time compared with or written to `field`. Fails on any connector but
+/// PostgreSQL, and on a missing or unknown instant (there is no default instant).
 pub(crate) fn parse_db_clock(field: &ScalarFieldRef, mut map: ParsedInputMap<'_>) -> QueryGraphBuilderResult<DbClock> {
+    let instant = parse_instant(&mut map)?;
+    let api = api_name(instant);
+
     let connector = &field.dm.schema.connector;
     if connector.flavour() != Flavour::Postgres {
         return Err(QueryGraphBuilderError::InputError(format!(
-            "The database clock (`Prisma.dbClock()`) is supported only on PostgreSQL, not on {}.",
+            "`{api}` is supported only on PostgreSQL, not on {}.",
             connector.name()
         )));
     }
@@ -25,22 +28,58 @@ pub(crate) fn parse_db_clock(field: &ScalarFieldRef, mut map: ParsedInputMap<'_>
     // A time of day has no comparison with a timestamp in PostgreSQL.
     if let Some(native_type) = field.native_type().filter(|nt| matches!(nt.name(), "Time" | "Timetz")) {
         return Err(QueryGraphBuilderError::InputError(format!(
-            "The database clock (`Prisma.dbClock()`) cannot be used with the `@db.{}` field `{}`.",
+            "`{api}` cannot be used with the `@db.{}` field `{}`.",
             native_type.name(),
             field.name()
         )));
     }
 
     match map.swap_remove(db_clock::OFFSET_SECONDS) {
-        None => Ok(DbClock::bare()),
+        None => Ok(DbClock::bare(instant)),
         Some(offset) => {
             let offset: PrismaValue = offset.try_into()?;
             match offset {
-                PrismaValue::Float(_) | PrismaValue::Placeholder(_) => Ok(DbClock::with_offset(offset)),
+                PrismaValue::Float(_) | PrismaValue::Placeholder(_) => Ok(DbClock::with_offset(instant, offset)),
                 other => Err(QueryGraphBuilderError::InputError(format!(
-                    "The database clock offset must be a number of seconds, found {other:?}."
+                    "The offset of `{api}` must be a number of seconds, found {other:?}."
                 ))),
             }
         }
+    }
+}
+
+fn parse_instant(map: &mut ParsedInputMap<'_>) -> QueryGraphBuilderResult<DbClockInstant> {
+    let instant = match map.swap_remove(db_clock::INSTANT) {
+        Some(value) => {
+            let value: PrismaValue = value.try_into()?;
+            match value {
+                PrismaValue::String(instant) => instant,
+                other => {
+                    return Err(QueryGraphBuilderError::InputError(format!(
+                        "The instant of a database time must be a string, found {other:?}."
+                    )));
+                }
+            }
+        }
+        None => {
+            return Err(QueryGraphBuilderError::InputError(
+                "A database time must name its instant (`transaction` or `statement`).".to_owned(),
+            ));
+        }
+    };
+    match instant.as_str() {
+        db_clock::INSTANT_TRANSACTION => Ok(DbClockInstant::Transaction),
+        db_clock::INSTANT_STATEMENT => Ok(DbClockInstant::Statement),
+        other => Err(QueryGraphBuilderError::InputError(format!(
+            "Unknown database time instant `{other}`: expected `transaction` or `statement`."
+        ))),
+    }
+}
+
+/// The client API that creates a database time of `instant`, for error messages.
+fn api_name(instant: DbClockInstant) -> &'static str {
+    match instant {
+        DbClockInstant::Transaction => "Prisma.transactionTime()",
+        DbClockInstant::Statement => "Prisma.statementTime()",
     }
 }

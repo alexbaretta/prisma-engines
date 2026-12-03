@@ -1,5 +1,6 @@
-//! Prisma Lossless fork (feature A): positions and connectors where the database clock is refused.
-//! The accepted positions are covered by the `db-clock-*` snapshots in `queries.rs`.
+//! Prisma Lossless fork (feature A, H-13): positions and connectors where a database time is
+//! refused, and the two instants. The accepted positions are covered by the `db-clock-*` snapshots
+//! in `queries.rs`.
 
 use quaint::{
     prelude::{ConnectionInfo, ExternalConnectionInfo, SqlFamily},
@@ -60,8 +61,18 @@ model Token {
     .to_owned()
 }
 
+/// `Prisma.statementTime()`.
 fn clock() -> Value {
-    json!({ "$type": "DbClock", "value": {} })
+    json!({ "$type": "DatabaseTime", "value": { "instant": "statement" } })
+}
+
+/// `Prisma.transactionTime()`.
+fn transaction_time() -> Value {
+    json!({ "$type": "DatabaseTime", "value": { "instant": "transaction" } })
+}
+
+fn single_line(plan: &str) -> String {
+    plan.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Compiles `query` against `schema`; `Err` carries the validation or query-building error.
@@ -236,5 +247,104 @@ fn rejects_sqlite_and_cockroachdb() {
     assert_rejected(
         compile(&cockroach_schema(), SqlFamily::Postgres, query),
         "supported only on PostgreSQL",
+    );
+}
+
+#[test]
+fn compiles_transaction_time_as_now_without_the_statement_cte() {
+    let plan = compile(
+        POSTGRES_SCHEMA,
+        SqlFamily::Postgres,
+        find_tokens(json!({ "expiresAt": { "gt": transaction_time() }, "seenAt": { "lte": transaction_time() } })),
+    )
+    .unwrap();
+    let sql = single_line(&plan);
+    // `timestamptz` gets `now()`, Prisma's `timestamp(3)` gets UTC wall-clock time.
+    assert!(sql.contains(r#""Token"."expiresAt" > now()"#), "{plan}");
+    assert!(
+        sql.contains(r#""Token"."seenAt" <= (now() AT TIME ZONE 'UTC')"#),
+        "{plan}"
+    );
+    assert!(!sql.contains("__prisma_clock"), "{plan}");
+}
+
+#[test]
+fn compiles_both_instants_in_one_statement() {
+    let plan = compile(
+        POSTGRES_SCHEMA,
+        SqlFamily::Postgres,
+        find_tokens(json!({
+            "expiresAt": { "gt": clock() },
+            "seenAt": {
+                "lte": {
+                    "$type": "DatabaseTime",
+                    "value": { "instant": "transaction", "offsetSeconds": { "$type": "Decimal", "value": "-30" } }
+                }
+            }
+        })),
+    )
+    .unwrap();
+    let sql = single_line(&plan);
+    assert!(
+        sql.contains(r#"WITH "__prisma_clock" AS (SELECT clock_timestamp()"#),
+        "{plan}"
+    );
+    assert!(
+        sql.contains(r#""Token"."expiresAt" > (SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock")"#),
+        "{plan}"
+    );
+    assert!(
+        sql.contains(r#""Token"."seenAt" <= ((now() + make_interval(secs => $1)) AT TIME ZONE 'UTC')"#),
+        "{plan}"
+    );
+}
+
+#[test]
+fn rejects_a_database_time_without_an_instant() {
+    let result = compile(
+        POSTGRES_SCHEMA,
+        SqlFamily::Postgres,
+        find_tokens(json!({ "expiresAt": { "gt": { "$type": "DatabaseTime", "value": {} } } })),
+    );
+    assert!(
+        result.is_err(),
+        "a database time without an instant must be refused: {result:?}"
+    );
+}
+
+#[test]
+fn rejects_an_unknown_instant() {
+    let result = compile(
+        POSTGRES_SCHEMA,
+        SqlFamily::Postgres,
+        find_tokens(json!({ "expiresAt": { "gt": { "$type": "DatabaseTime", "value": { "instant": "wall" } } } })),
+    );
+    assert_rejected(result, "Unknown database time instant `wall`");
+}
+
+#[test]
+fn rejects_a_plain_object_that_imitates_a_database_time() {
+    let result = compile(
+        POSTGRES_SCHEMA,
+        SqlFamily::Postgres,
+        find_tokens(json!({ "expiresAt": { "gt": { "instant": "transaction" } } })),
+    );
+    assert_rejected(result, "Invalid argument type");
+}
+
+#[test]
+fn names_the_api_in_refusals() {
+    let query = find_tokens(json!({ "expiresAt": { "gt": transaction_time() } }));
+    assert_rejected(
+        compile(&sqlite_schema(), SqlFamily::Sqlite, query),
+        "`Prisma.transactionTime()` is supported only on PostgreSQL",
+    );
+    assert_rejected(
+        compile(
+            POSTGRES_SCHEMA,
+            SqlFamily::Postgres,
+            find_tokens(json!({ "opensAt": { "gt": clock() } })),
+        ),
+        "`Prisma.statementTime()` cannot be used with the `@db.Time` field `opensAt`",
     );
 }

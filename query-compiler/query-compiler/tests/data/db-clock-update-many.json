@@ -6,19 +6,24 @@
       "where": {
         "expiresAt": {
           "lte": {
-            "$type": "DbClock",
-            "value": {}
+            "$type": "DatabaseTime",
+            "value": {
+              "instant": "statement"
+            }
           }
         }
       },
       "data": {
         "expiresAt": {
-          "$type": "DbClock",
-          "value": {}
+          "$type": "DatabaseTime",
+          "value": {
+            "instant": "statement"
+          }
         },
         "seenAt": {
-          "$type": "DbClock",
+          "$type": "DatabaseTime",
           "value": {
+            "instant": "transaction",
             "offsetSeconds": {
               "$type": "Decimal",
               "value": "1.5"

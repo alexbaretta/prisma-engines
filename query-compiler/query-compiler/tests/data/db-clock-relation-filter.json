@@ -8,8 +8,9 @@
           "some": {
             "usedAt": {
               "gte": {
-                "$type": "DbClock",
+                "$type": "DatabaseTime",
                 "value": {
+                  "instant": "statement",
                   "offsetSeconds": {
                     "$type": "Decimal",
                     "value": "-3600"

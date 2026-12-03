@@ -6,8 +6,9 @@
       "data": [
         {
           "expiresAt": {
-            "$type": "DbClock",
+            "$type": "DatabaseTime",
             "value": {
+              "instant": "statement",
               "offsetSeconds": {
                 "$type": "Decimal",
                 "value": "60"
@@ -21,8 +22,9 @@
         },
         {
           "expiresAt": {
-            "$type": "DbClock",
+            "$type": "DatabaseTime",
             "value": {
+              "instant": "statement",
               "offsetSeconds": {
                 "$type": "Param",
                 "value": {
@@ -33,8 +35,10 @@
             }
           },
           "seenAt": {
-            "$type": "DbClock",
-            "value": {}
+            "$type": "DatabaseTime",
+            "value": {
+              "instant": "statement"
+            }
           },
           "doc": {
             "$type": "Json",

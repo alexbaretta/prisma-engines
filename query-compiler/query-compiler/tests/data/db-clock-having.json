@@ -10,8 +10,10 @@
         "expiresAt": {
           "_max": {
             "gt": {
-              "$type": "DbClock",
-              "value": {}
+              "$type": "DatabaseTime",
+              "value": {
+                "instant": "statement"
+              }
             }
           }
         }

@@ -4,10 +4,11 @@ use crate::{convert, value::Placeholder};
 use prisma_value::{Placeholder as PrismaValuePlaceholder, PrismaValue};
 use psl::datamodel_connector::Flavour;
 use quaint::ast::{Expression, Value, db_clock, db_transaction_time};
-use query_structure::{DbClock, ScalarField, TypeIdentifier};
+use query_structure::{DbClock, DbClockInstant, ScalarField, TypeIdentifier};
 
-/// The clock compared with or written to `field`: bare `clock_timestamp()` for a `timestamptz`
-/// column, and the clock as UTC wall-clock time (`AT TIME ZONE 'UTC'`) for Prisma's `timestamp`
+/// The database time compared with or written to `field` (`now()` for the transaction instant, the
+/// statement clock `clock_timestamp()` for the statement instant): bare for a `timestamptz`
+/// column, and as UTC wall-clock time (`AT TIME ZONE 'UTC'`) for Prisma's `timestamp`
 /// columns (and `date`), which hold UTC without a time zone. The offset is applied first.
 pub(crate) fn db_clock_for_field(field: &ScalarField, clock: DbClock) -> Expression<'static> {
     let timestamptz = field.native_type().is_some_and(|nt| nt.name() == "Timestamptz");
@@ -23,7 +24,7 @@ pub(crate) fn db_now_for_field(field: &ScalarField, value: &PrismaValue) -> Opti
     match value {
         PrismaValue::GeneratorCall { name, .. } if postgres && name == "now" => {
             let timestamptz = field.native_type().is_some_and(|nt| nt.name() == "Timestamptz");
-            Some(db_transaction_time(!timestamptz))
+            Some(db_transaction_time(None, !timestamptz))
         }
         _ => None,
     }
@@ -47,5 +48,8 @@ fn db_clock_expression(clock: DbClock, at_utc: bool) -> Expression<'static> {
         }
     });
 
-    db_clock(offset, at_utc)
+    match clock.instant() {
+        DbClockInstant::Transaction => db_transaction_time(offset, at_utc),
+        DbClockInstant::Statement => db_clock(offset, at_utc),
+    }
 }

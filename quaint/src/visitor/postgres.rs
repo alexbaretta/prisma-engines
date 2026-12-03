@@ -157,30 +157,30 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         Ok(())
     }
 
-    /// `(SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock")`, shifted by the offset
-    /// (`+ make_interval(secs => $n)`) and then, for `timestamp` columns, converted with
-    /// `AT TIME ZONE 'UTC'`. The statement gets the clock's CTE (see `define_db_clock`).
+    /// The clock's instant, shifted by the offset (`+ make_interval(secs => $n)`) and then, for
+    /// `timestamp` columns, converted with `AT TIME ZONE 'UTC'`. The statement instant is
+    /// `(SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock")` and gives the
+    /// statement the clock's CTE (see `define_db_clock`); the transaction instant (H-9, H-13) is
+    /// `now()`, the same for every statement of the transaction, and needs no CTE.
     fn visit_db_clock(&mut self, clock: DbClock<'a>) -> visitor::Result {
-        if clock.instant == DbInstant::Transaction {
-            // H-9: the transaction's time, `now()`, is the same for every statement of the
-            // transaction; it needs no statement-level CTE.
-            return match clock.at_utc {
-                true => self.write("(now() AT TIME ZONE 'UTC')"),
-                false => self.write("now()"),
-            };
-        }
-        self.uses_db_clock = true;
+        let read = match clock.instant {
+            DbInstant::Transaction => "now()",
+            DbInstant::Statement => {
+                self.uses_db_clock = true;
+                DB_CLOCK_READ
+            }
+        };
 
         if clock.at_utc {
             self.write("(")?;
         }
         match clock.offset_seconds {
             Some(offset) => {
-                self.write(format!("({DB_CLOCK_READ} + make_interval(secs => "))?;
+                self.write(format!("({read} + make_interval(secs => "))?;
                 self.visit_expression(*offset)?;
                 self.write("))")?;
             }
-            None => self.write(DB_CLOCK_READ)?,
+            None => self.write(read)?,
         }
         if clock.at_utc {
             self.write(" AT TIME ZONE 'UTC')")?;
@@ -1178,13 +1178,26 @@ mod tests {
     #[test]
     fn test_transaction_time_needs_no_cte() {
         let insert = Insert::single_into("t")
-            .value("created", db_transaction_time(false))
-            .value("seen", db_transaction_time(true));
+            .value("created", db_transaction_time(None, false))
+            .value("seen", db_transaction_time(None, true));
         let (sql, _) = Postgres::build(insert).unwrap();
         assert_eq!(
             r#"INSERT INTO "t" ("created","seen") VALUES (now(),(now() AT TIME ZONE 'UTC'))"#,
             sql
         );
+    }
+
+    #[test]
+    fn test_transaction_time_with_an_offset() {
+        let update = Update::table("t")
+            .set("revoked", db_transaction_time(Some(Value::double(-30.0).into()), true))
+            .so_that(Column::from("until").greater_than(db_transaction_time(Some(Value::double(60.0).into()), false)));
+        let (sql, params) = Postgres::build(update).unwrap();
+        assert_eq!(
+            r#"UPDATE "t" SET "revoked" = ((now() + make_interval(secs => $1)) AT TIME ZONE 'UTC') WHERE "until" > (now() + make_interval(secs => $2))"#,
+            sql
+        );
+        assert_eq!(vec![Value::double(-30.0), Value::double(60.0)], params);
     }
 
     #[test]

@@ -1,4 +1,5 @@
-//! Prisma Lossless fork (feature A): the database clock as an input value.
+//! Prisma Lossless fork (feature A, H-13): a database time (transaction or statement) as an input
+//! value.
 //!
 //! The positions that accept the clock are exactly those that call these helpers, so this query
 //! schema is the single source of truth for them (validation and the DMMF both derive from it).
@@ -28,6 +29,7 @@ fn db_clock_input_object_type<'a>() -> InputObjectType<'a> {
     object.set_tag(ObjectTag::DbClock);
     object.set_fields(|| {
         vec![
+            input_field(db_clock::INSTANT, vec![InputType::string()], None),
             input_field(db_clock::OFFSET_SECONDS, vec![InputType::decimal()], None)
                 .optional()
                 .parameterizable(),

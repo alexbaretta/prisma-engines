@@ -67,11 +67,17 @@ pub mod operations {
     pub const DIVIDE: &str = "divide";
 }
 
-/// Prisma Lossless fork (feature A): the database clock input object.
+/// Prisma Lossless fork (feature A, H-13): the database time input object.
 pub mod db_clock {
     /// Name of the input object, and of the scalar the DMMF shows in its place.
-    pub const TYPE_NAME: &str = "DbClock";
-    /// Optional signed offset in seconds (a decimal); absent for the bare clock.
+    pub const TYPE_NAME: &str = "DatabaseTime";
+    /// Required: which instant the time reads, `INSTANT_TRANSACTION` or `INSTANT_STATEMENT`.
+    pub const INSTANT: &str = "instant";
+    /// `Prisma.transactionTime()`: PostgreSQL `now()`.
+    pub const INSTANT_TRANSACTION: &str = "transaction";
+    /// `Prisma.statementTime()`: PostgreSQL `clock_timestamp()` read once per statement.
+    pub const INSTANT_STATEMENT: &str = "statement";
+    /// Optional signed offset in seconds (a decimal); absent for the bare time.
     pub const OFFSET_SECONDS: &str = "offsetSeconds";
 }
 

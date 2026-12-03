@@ -6,14 +6,17 @@
       "where": {
         "expiresAt": {
           "gt": {
-            "$type": "DbClock",
-            "value": {}
+            "$type": "DatabaseTime",
+            "value": {
+              "instant": "statement"
+            }
           }
         },
         "seenAt": {
           "lte": {
-            "$type": "DbClock",
+            "$type": "DatabaseTime",
             "value": {
+              "instant": "transaction",
               "offsetSeconds": {
                 "$type": "Decimal",
                 "value": "-60"
@@ -25,16 +28,19 @@
           {
             "issuedAt": {
               "equals": {
-                "$type": "DbClock",
-                "value": {}
+                "$type": "DatabaseTime",
+                "value": {
+                  "instant": "statement"
+                }
               }
             }
           },
           {
             "issuedAt": {
               "not": {
-                "$type": "DbClock",
+                "$type": "DatabaseTime",
                 "value": {
+                  "instant": "transaction",
                   "offsetSeconds": {
                     "$type": "Param",
                     "value": {

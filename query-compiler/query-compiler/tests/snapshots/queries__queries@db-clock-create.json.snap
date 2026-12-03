@@ -2,6 +2,7 @@
 source: query-compiler/query-compiler/tests/queries.rs
 expression: pretty
 input_file: query-compiler/query-compiler/tests/data/db-clock-create.json
+snapshot_kind: text
 ---
 transaction
    dataMap {
@@ -15,10 +16,9 @@ transaction
                           "statement_timestamp") INSERT INTO "public"."Token"
                           ("expiresAt","seenAt","doc") VALUES (((SELECT
                           "__prisma_clock"."statement_timestamp" FROM
-                          "__prisma_clock") + make_interval(secs =>
-                          $1)),((SELECT "__prisma_clock"."statement_timestamp"
-                          FROM "__prisma_clock") AT TIME ZONE 'UTC'),$2)
-                          RETURNING "public"."Token"."id"»
+                          "__prisma_clock") + make_interval(secs => $1)),(now()
+                          AT TIME ZONE 'UTC'),$2) RETURNING
+                          "public"."Token"."id"»
                    params [const(String("900")), const(Json("{}"))])
    in let 0 = unique (validate (get 0)
           [ rowCountNeq 0

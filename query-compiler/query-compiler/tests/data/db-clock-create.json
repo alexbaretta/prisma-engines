@@ -5,8 +5,9 @@
     "arguments": {
       "data": {
         "expiresAt": {
-          "$type": "DbClock",
+          "$type": "DatabaseTime",
           "value": {
+            "instant": "statement",
             "offsetSeconds": {
               "$type": "Decimal",
               "value": "900"
@@ -14,8 +15,10 @@
           }
         },
         "seenAt": {
-          "$type": "DbClock",
-          "value": {}
+          "$type": "DatabaseTime",
+          "value": {
+            "instant": "transaction"
+          }
         },
         "doc": {
           "$type": "Json",
@@ -25,8 +28,10 @@
           "create": [
             {
               "usedAt": {
-                "$type": "DbClock",
-                "value": {}
+                "$type": "DatabaseTime",
+                "value": {
+                  "instant": "statement"
+                }
               }
             }
           ]

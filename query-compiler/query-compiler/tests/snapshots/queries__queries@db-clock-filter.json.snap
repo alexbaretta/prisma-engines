@@ -2,6 +2,7 @@
 source: query-compiler/query-compiler/tests/queries.rs
 expression: pretty
 input_file: query-compiler/query-compiler/tests/data/db-clock-filter.json
+snapshot_kind: text
 ---
 dataMap {
     id: BigInt (id)
@@ -14,10 +15,8 @@ query «WITH "__prisma_clock" AS (SELECT clock_timestamp() AS
        "statement_timestamp") SELECT "t0"."id", "t0"."issuedAt",
        "t0"."expiresAt", "t0"."seenAt", "t0"."doc" FROM "public"."Token" AS "t0"
        WHERE ("t0"."expiresAt" > (SELECT "__prisma_clock"."statement_timestamp"
-       FROM "__prisma_clock") AND "t0"."seenAt" <= (((SELECT
-       "__prisma_clock"."statement_timestamp" FROM "__prisma_clock") +
-       make_interval(secs => $1)) AT TIME ZONE 'UTC') AND ("t0"."issuedAt" =
-       (SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock") OR
-       "t0"."issuedAt" <> ((SELECT "__prisma_clock"."statement_timestamp" FROM
-       "__prisma_clock") + make_interval(secs => $2))))»
+       FROM "__prisma_clock") AND "t0"."seenAt" <= ((now() + make_interval(secs
+       => $1)) AT TIME ZONE 'UTC') AND ("t0"."issuedAt" = (SELECT
+       "__prisma_clock"."statement_timestamp" FROM "__prisma_clock") OR
+       "t0"."issuedAt" <> (now() + make_interval(secs => $2))))»
 params [const(String("-60")), var(offset as Float)]

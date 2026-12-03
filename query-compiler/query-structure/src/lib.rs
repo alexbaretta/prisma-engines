@@ -32,7 +32,7 @@ pub use aggregate_selection::*;
 pub use composite_type::*;
 pub use convert::convert;
 pub use date_trunc::{DateTruncUnit, GroupByTransform, UnnestStrings};
-pub use db_clock::DbClock;
+pub use db_clock::{DbClock, DbClockInstant};
 pub use distinct::*;
 pub use error::*;
 pub use field::*;

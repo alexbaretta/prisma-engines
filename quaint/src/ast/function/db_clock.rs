@@ -5,7 +5,8 @@
 use super::{Function, FunctionType};
 use crate::ast::Expression;
 
-/// The server clock when the statement runs, or (Prisma Lossless fork, H-9) the transaction's time.
+/// The server clock read once when the statement runs, or (Prisma Lossless fork, H-9, H-13) the
+/// transaction's time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DbClock<'a> {
     /// Signed offset in seconds, normally a bound parameter.
@@ -62,24 +63,28 @@ pub fn db_clock<'a>(offset_seconds: Option<Expression<'a>>, at_utc: bool) -> Exp
     .into()
 }
 
-/// The transaction's time, `now()` (no statement CTE), converted with `AT TIME ZONE 'UTC'` when
-/// `at_utc` is set.
+/// The transaction's time, `now()` (no statement CTE), shifted by `offset_seconds` when given and
+/// then converted with `AT TIME ZONE 'UTC'` when `at_utc` is set.
 ///
 /// ```rust
 /// # use quaint::{ast::*, visitor::{Visitor, Postgres}};
 /// # fn main() -> Result<(), quaint::error::Error> {
-/// let (sql, _) = Postgres::build(Select::default().value(db_transaction_time(false)))?;
+/// let (sql, _) = Postgres::build(Select::default().value(db_transaction_time(None, false)))?;
 /// assert_eq!("SELECT now()", sql);
 ///
-/// let (sql, _) = Postgres::build(Select::default().value(db_transaction_time(true)))?;
+/// let (sql, _) = Postgres::build(Select::default().value(db_transaction_time(None, true)))?;
 /// assert_eq!("SELECT (now() AT TIME ZONE 'UTC')", sql);
+///
+/// let (sql, params) = Postgres::build(Select::default().value(db_transaction_time(Some(Value::double(60.0).into()), true)))?;
+/// assert_eq!("SELECT ((now() + make_interval(secs => $1)) AT TIME ZONE 'UTC')", sql);
+/// assert_eq!(vec![Value::double(60.0)], params);
 /// # Ok(())
 /// # }
 /// ```
-pub fn db_transaction_time<'a>(at_utc: bool) -> Expression<'a> {
+pub fn db_transaction_time<'a>(offset_seconds: Option<Expression<'a>>, at_utc: bool) -> Expression<'a> {
     Function {
         typ_: FunctionType::DbClock(DbClock {
-            offset_seconds: None,
+            offset_seconds: offset_seconds.map(Box::new),
             at_utc,
             instant: DbInstant::Transaction,
         }),
