@@ -767,7 +767,19 @@ fn render_alter_column(
 
                 // We also need to drop the sequence, in case it isn't used by any other column.
                 if let Some(DefaultKind::Sequence(sequence_name)) = columns.previous.default().map(|d| d.kind()) {
-                    let sequence_is_still_used = columns.next.schema.walk_table_columns().any(|column| matches!(column.default().map(|d| d.kind()), Some(DefaultKind::Sequence(other_sequence)) if other_sequence == sequence_name) && !column.is_same_column(columns.next));
+                    // Prisma Lossless fork (H-14): a `dbgenerated` default calling the sequence's
+                    // `nextval` uses it too.
+                    let sequence_is_still_used = columns.next.schema.walk_table_columns().any(|column| {
+                        !column.is_same_column(columns.next)
+                            && match column.default().map(|d| d.kind()) {
+                                Some(DefaultKind::Sequence(other_sequence)) => other_sequence == sequence_name,
+                                Some(DefaultKind::DbGenerated(Some(expression))) => matches!(
+                                    super::schema_differ::db_generated_equivalent(expression, column),
+                                    Some(DefaultKind::Sequence(other_sequence)) if other_sequence == *sequence_name
+                                ),
+                                _ => false,
+                            }
+                    });
 
                     if !sequence_is_still_used {
                         after_statements.push(format!("DROP SEQUENCE {}", Quoted::postgres_ident(sequence_name)));

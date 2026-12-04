@@ -55,6 +55,14 @@ fn defaults_match(cols: MigrationPair<TableColumnWalker<'_>>, flavour: &dyn SqlS
     };
 
     match defaults {
+        // Prisma Lossless fork (H-14): a `dbgenerated` expression the database stores as a default
+        // Prisma recognises (e.g. a sequence's `nextval`) is that default.
+        (Some(described), Some(DefaultKind::DbGenerated(Some(expression))))
+            if flavour.db_generated_default_matches(described, expression, cols.next) =>
+        {
+            true
+        }
+
         (Some(DefaultKind::DbGenerated(_)), Some(DefaultKind::Value(PrismaValue::List(_))))
         | (Some(DefaultKind::Value(PrismaValue::List(_))), Some(DefaultKind::DbGenerated(_)))
             if cols.previous.column_type_family().is_datetime() || cols.next.column_type_family().is_datetime() =>

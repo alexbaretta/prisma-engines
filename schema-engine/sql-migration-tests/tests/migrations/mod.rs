@@ -3,6 +3,7 @@ mod basic;
 mod check_constraints;
 mod cockroachdb;
 mod db_execute;
+mod dbgenerated_drift;
 mod defaults;
 mod dev_diagnostic_tests;
 mod diagnose_migration_history_tests;

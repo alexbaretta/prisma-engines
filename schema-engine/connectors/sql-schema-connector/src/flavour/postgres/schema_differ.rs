@@ -14,7 +14,8 @@ use enumflags2::BitFlags;
 use psl::builtin_connectors::{CockroachType, KnownPostgresType, PostgresType};
 use regex::RegexSet;
 use sql_schema_describer::{
-    postgres::PostgresSchemaExt,
+    DefaultKind,
+    postgres::{PostgresSchemaExt, describe_default_expression},
     walkers::{IndexWalker, TableColumnWalker},
 };
 use sqlparser::{
@@ -69,7 +70,31 @@ impl SqlSchemaDifferFlavour for PostgresSchemaDifferFlavour {
             return false;
         }
 
+        // Prisma Lossless fork (H-14): a column the database numbers from a sequence keeps it when
+        // the schema declares that sequence's `nextval` as a `dbgenerated` default.
+        if let (Some(described @ DefaultKind::Sequence(_)), Some(DefaultKind::DbGenerated(Some(expression)))) = (
+            columns.previous.default().map(|d| d.kind()),
+            columns.next.default().map(|d| d.kind()),
+        ) && self.db_generated_default_matches(described, expression, columns.next)
+        {
+            return false;
+        }
+
         columns.previous.is_autoincrement() != columns.next.is_autoincrement()
+    }
+
+    fn db_generated_default_matches(
+        &self,
+        described: &DefaultKind,
+        expression: &str,
+        column: TableColumnWalker<'_>,
+    ) -> bool {
+        match (db_generated_equivalent(expression, column), described) {
+            (Some(DefaultKind::Sequence(schema_sequence)), DefaultKind::Sequence(database_sequence)) => {
+                schema_sequence == *database_sequence
+            }
+            _ => false,
+        }
     }
 
     fn column_type_change(&self, columns: MigrationPair<TableColumnWalker<'_>>) -> Option<ColumnTypeChange> {
@@ -1016,4 +1041,13 @@ fn exprs_semantically_eq(a: &Expr, b: &Expr) -> bool {
 
         _ => false,
     }
+}
+
+/// Prisma Lossless fork (H-14): the default PostgreSQL stores for the `dbgenerated(expression)` default
+/// of `column`, when it is one Prisma recognises when reading the database (a sequence's `nextval`),
+/// read with the describer's own parser. `None` for any other expression.
+pub(super) fn db_generated_equivalent(expression: &str, column: TableColumnWalker<'_>) -> Option<DefaultKind> {
+    describe_default_expression(expression, column.column_type())
+        .map(|default| default.kind().clone())
+        .filter(|kind| matches!(kind, DefaultKind::Sequence(_)))
 }

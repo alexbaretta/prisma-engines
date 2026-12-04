@@ -7,6 +7,40 @@ use either::Either;
 pub use extensions::{DatabaseExtension, ExtensionId, ExtensionWalker};
 
 use self::default::get_default_value;
+
+/// Prisma Lossless fork (H-14, H-15): the default PostgreSQL would describe for `expression` on a
+/// column of type `tpe`, as the describer reads stored defaults: `nextval('seq'::regclass)` is
+/// `Sequence("seq")`, `now()` and `CURRENT_TIMESTAMP` on a timestamp are `Now`, anything it does not
+/// recognise is `DbGenerated`. Redundant outer parentheses are removed first, as PostgreSQL does
+/// when it stores the expression. The differ uses it to compare a schema's `dbgenerated(...)`
+/// default with the default read from the database.
+pub fn describe_default_expression(expression: &str, tpe: &ColumnType) -> Option<DefaultValue> {
+    get_default_value(strip_outer_parentheses(expression), tpe)
+}
+
+/// `expression` without the parentheses that enclose all of it, repeatedly: `((now()))` is `now()`,
+/// while `(a) + (b)` is unchanged.
+fn strip_outer_parentheses(expression: &str) -> &str {
+    let mut expression = expression.trim();
+    while let Some(inner) = expression.strip_prefix('(').and_then(|rest| rest.strip_suffix(')')) {
+        // The opening parenthesis must close at the very end, not earlier.
+        let mut depth = 0usize;
+        let encloses_all = inner.chars().all(|c| {
+            match c {
+                '(' => depth += 1,
+                ')' if depth == 0 => return false,
+                ')' => depth -= 1,
+                _ => {}
+            }
+            true
+        }) && depth == 0;
+        if !encloses_all {
+            break;
+        }
+        expression = inner.trim();
+    }
+    expression
+}
 use super::*;
 use crate::getters::Getter;
 use enumflags2::BitFlags;
@@ -1807,5 +1841,46 @@ fn get_column_type_cockroachdb(row: &ResultRow, schema: &SqlSchema) -> ColumnTyp
         family,
         arity,
         native_type: native_type.map(NativeTypeInstance::new::<CockroachType>),
+    }
+}
+
+#[cfg(test)]
+mod describe_default_expression_tests {
+    use super::*;
+
+    fn int() -> ColumnType {
+        ColumnType::pure(ColumnTypeFamily::Int, ColumnArity::Required)
+    }
+
+    #[test]
+    fn strips_only_parentheses_that_enclose_the_whole_expression() {
+        assert_eq!(strip_outer_parentheses("((now()))"), "now()");
+        assert_eq!(strip_outer_parentheses(" ( now() ) "), "now()");
+        assert_eq!(strip_outer_parentheses("(a) + (b)"), "(a) + (b)");
+        assert_eq!(strip_outer_parentheses("now()"), "now()");
+    }
+
+    #[test]
+    fn reads_a_nextval_expression_as_its_sequence() {
+        for expression in [
+            "nextval('shared_seq'::regclass)",
+            "(nextval('shared_seq'::regclass))",
+            "nextval('public.shared_seq'::regclass)",
+        ] {
+            assert_eq!(
+                describe_default_expression(expression, &int()).unwrap().kind(),
+                &DefaultKind::Sequence("shared_seq".to_owned()),
+                "{expression}"
+            );
+        }
+    }
+
+    #[test]
+    fn keeps_other_expressions_db_generated() {
+        let expression = "nextval('shared_seq'::regclass) + 1";
+        assert_eq!(
+            describe_default_expression(expression, &int()).unwrap().kind(),
+            &DefaultKind::DbGenerated(Some(expression.to_owned()))
+        );
     }
 }

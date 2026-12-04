@@ -1,7 +1,7 @@
 use super::{ColumnTypeChange, differ_database::DifferDatabase};
 use crate::{migration_pair::MigrationPair, sql_migration::SqlMigrationStep, sql_schema_differ};
 use sql_schema_describer::{
-    TableColumnId,
+    DefaultKind, TableColumnId,
     walkers::{IndexWalker, TableColumnWalker, TableWalker},
 };
 
@@ -30,6 +30,18 @@ pub(crate) trait SqlSchemaDifferFlavour {
 
     /// Controls whether we will generate `RenameForeignKey` steps for this flavour.
     fn can_rename_foreign_key(&self) -> bool;
+
+    /// Prisma Lossless fork (H-14): whether the schema's `dbgenerated(expression)` default on
+    /// `column` is the default the database describes as `described`, i.e. whether the database
+    /// would read `expression` back as `described`.
+    fn db_generated_default_matches(
+        &self,
+        _described: &DefaultKind,
+        _expression: &str,
+        _column: TableColumnWalker<'_>,
+    ) -> bool {
+        false
+    }
 
     /// This method must return whether a column became or ceased to be autoincrementing.
     fn column_autoincrement_changed(&self, columns: MigrationPair<TableColumnWalker<'_>>) -> bool {
