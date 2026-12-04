@@ -1,7 +1,7 @@
 ---
 source: query-compiler/query-compiler/tests/queries.rs
 expression: pretty
-input_file: query-compiler/query-compiler/tests/data/db-clock-create.json
+input_file: query-compiler/query-compiler/tests/data/database-time-create.json
 snapshot_kind: text
 ---
 transaction

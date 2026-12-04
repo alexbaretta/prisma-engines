@@ -2,7 +2,7 @@ pub mod column_metadata;
 mod context;
 mod convert;
 mod cursor_condition;
-mod db_clock;
+mod database_time;
 mod filter;
 mod join_utils;
 pub mod limit;

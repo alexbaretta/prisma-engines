@@ -1,4 +1,4 @@
-use super::{db_clock_type::with_db_clock_input, field_ref_type::WithFieldRefInputExt, objects::*, *};
+use super::{database_time_type::with_db_clock_input, field_ref_type::WithFieldRefInputExt, objects::*, *};
 use constants::{aggregations, filters};
 use psl::datamodel_connector::ConnectorCapability;
 use query_structure::{CompositeFieldRef, DefaultKind, NativeTypeInstance, PrismaValue};

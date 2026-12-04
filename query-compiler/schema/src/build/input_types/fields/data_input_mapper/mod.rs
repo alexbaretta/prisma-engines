@@ -4,7 +4,7 @@ mod update;
 pub(crate) use create::*;
 pub(crate) use update::*;
 
-use super::db_clock_type::{accepts_db_clock_write, with_db_clock_input};
+use super::database_time_type::{accepts_db_clock_write, with_db_clock_input};
 use super::*;
 use query_structure::prelude::*;
 

@@ -1,5 +1,5 @@
 //! Prisma Lossless fork (feature A, H-13): positions and connectors where a database time is
-//! refused, and the two instants. The accepted positions are covered by the `db-clock-*` snapshots
+//! refused, and the two instants. The accepted positions are covered by the `database-time-*` snapshots
 //! in `queries.rs`.
 
 use quaint::{
