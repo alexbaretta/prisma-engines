@@ -1884,3 +1884,29 @@ mod describe_default_expression_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod describe_now_expression_tests {
+    use super::*;
+
+    fn timestamp() -> ColumnType {
+        ColumnType::pure(ColumnTypeFamily::DateTime, ColumnArity::Required)
+    }
+
+    // H-15.
+    #[test]
+    fn reads_the_clock_expressions_as_now() {
+        for expression in ["now()", "(now())", "CURRENT_TIMESTAMP", "current_timestamp"] {
+            assert_eq!(
+                describe_default_expression(expression, &timestamp()).unwrap().kind(),
+                &DefaultKind::Now,
+                "{expression}"
+            );
+        }
+        let shifted = "now() + '1 day'::interval";
+        assert_eq!(
+            describe_default_expression(shifted, &timestamp()).unwrap().kind(),
+            &DefaultKind::DbGenerated(Some(shifted.to_owned()))
+        );
+    }
+}

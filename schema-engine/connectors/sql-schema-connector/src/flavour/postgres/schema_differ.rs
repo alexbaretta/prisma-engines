@@ -93,6 +93,8 @@ impl SqlSchemaDifferFlavour for PostgresSchemaDifferFlavour {
             (Some(DefaultKind::Sequence(schema_sequence)), DefaultKind::Sequence(database_sequence)) => {
                 schema_sequence == *database_sequence
             }
+            // H-15: `now()` or `CURRENT_TIMESTAMP` on a timestamp column, stored and read back as `Now`.
+            (Some(DefaultKind::Now), DefaultKind::Now) => true,
             _ => false,
         }
     }
@@ -1043,11 +1045,12 @@ fn exprs_semantically_eq(a: &Expr, b: &Expr) -> bool {
     }
 }
 
-/// Prisma Lossless fork (H-14): the default PostgreSQL stores for the `dbgenerated(expression)` default
-/// of `column`, when it is one Prisma recognises when reading the database (a sequence's `nextval`),
-/// read with the describer's own parser. `None` for any other expression.
+/// Prisma Lossless fork (H-14, H-15): the default PostgreSQL stores for the `dbgenerated(expression)`
+/// default of `column`, when it is one Prisma recognises when reading the database (a sequence's
+/// `nextval`; `now()` or `CURRENT_TIMESTAMP` on a timestamp), read with the describer's own parser.
+/// `None` for any other expression.
 pub(super) fn db_generated_equivalent(expression: &str, column: TableColumnWalker<'_>) -> Option<DefaultKind> {
     describe_default_expression(expression, column.column_type())
         .map(|default| default.kind().clone())
-        .filter(|kind| matches!(kind, DefaultKind::Sequence(_)))
+        .filter(|kind| matches!(kind, DefaultKind::Sequence(_) | DefaultKind::Now))
 }

@@ -31,7 +31,7 @@ pub(crate) trait SqlSchemaDifferFlavour {
     /// Controls whether we will generate `RenameForeignKey` steps for this flavour.
     fn can_rename_foreign_key(&self) -> bool;
 
-    /// Prisma Lossless fork (H-14): whether the schema's `dbgenerated(expression)` default on
+    /// Prisma Lossless fork (H-14, H-15): whether the schema's `dbgenerated(expression)` default on
     /// `column` is the default the database describes as `described`, i.e. whether the database
     /// would read `expression` back as `described`.
     fn db_generated_default_matches(

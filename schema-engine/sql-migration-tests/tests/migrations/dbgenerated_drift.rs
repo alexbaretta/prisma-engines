@@ -1,5 +1,5 @@
-//! Prisma Lossless fork (H-14): `dbgenerated` defaults that the database stores as a default Prisma
-//! recognises (a sequence's `nextval`) must diff as unchanged.
+//! Prisma Lossless fork (H-14, H-15): `dbgenerated` defaults that the database stores as a default
+//! Prisma recognises (a sequence's `nextval`, `now()`) must diff as unchanged.
 
 use sql_migration_tests::test_api::*;
 use sql_schema_describer::DefaultValue;
@@ -77,4 +77,44 @@ fn removing_one_dbgenerated_nextval_default_keeps_the_shared_sequence(api: TestA
         .send()
         .assert_green()
         .assert_no_steps();
+}
+
+// H-15: dbgenerated forms the database stores as `now()` / `CURRENT_TIMESTAMP`.
+#[test_connector(tags(Postgres), exclude(CockroachDb))]
+fn dbgenerated_now_on_datetime_does_not_drift(api: TestApi) {
+    let dm = r#"
+        model A {
+            id Int      @id
+            a  DateTime @default(dbgenerated("now()"))
+            b  DateTime @default(dbgenerated("(now())"))
+            c  DateTime @default(dbgenerated("CURRENT_TIMESTAMP"))
+            d  DateTime @default(dbgenerated("now()")) @db.Timestamptz(6)
+        }
+    "#;
+
+    api.schema_push_w_datasource(dm).send().assert_green();
+    api.schema_push_w_datasource(dm).send().assert_green().assert_no_steps();
+}
+
+// H-15: an expression that is not the bare clock is still compared as before.
+#[test_connector(tags(Postgres), exclude(CockroachDb))]
+fn a_changed_dbgenerated_datetime_expression_is_still_a_change(api: TestApi) {
+    let before = r#"
+        model A {
+            id Int      @id
+            a  DateTime @default(dbgenerated("now()"))
+        }
+    "#;
+    let after = r#"
+        model A {
+            id Int      @id
+            a  DateTime @default(dbgenerated("(now() + '1 day'::interval)"))
+        }
+    "#;
+
+    api.schema_push_w_datasource(before).send().assert_green();
+    api.schema_push_w_datasource(after)
+        .send()
+        .assert_green()
+        .assert_has_executed_steps();
 }
