@@ -119,7 +119,9 @@ impl BatchDocument {
                     let has_invalid_compact_filter =
                         operations.iter().any(|op| Self::invalid_compact_filter(op, schema));
 
-                    if has_invalid_compact_filter {
+                    // Prisma Lossless fork (raw SQL sweep, I-L): a compacted findMany would neither carry
+                    // the row lock nor take the locks in the calls' order.
+                    if has_invalid_compact_filter || operations.iter().any(|op| op.argument(args::ROW_LOCK).is_some()) {
                         return false;
                     }
 

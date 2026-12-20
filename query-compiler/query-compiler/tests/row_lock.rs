@@ -6,7 +6,7 @@ use quaint::{
 };
 use query_core::{QueryDocument, QueryGraphBuilder};
 use query_structure::psl;
-use request_handlers::{JsonBody, JsonSingleQuery, RequestBody};
+use request_handlers::{JsonBatchQuery, JsonBody, JsonSingleQuery, RequestBody};
 use serde_json::{Value, json};
 use sql_query_builder::{Context, SqlQueryBuilder};
 use std::sync::Arc;
@@ -248,4 +248,34 @@ fn sqlite_has_no_row_lock_argument() {
     )
     .unwrap_err();
     assert!(err.contains("rowLock"), "{err}");
+}
+
+#[test]
+fn locking_find_uniques_are_never_compacted() {
+    let schema = psl::validate_without_extensions(schema("postgresql").into());
+    let query_schema = Arc::new(query_core::schema::build(Arc::new(schema), true));
+    let compacts = |row_locks: [Option<&str>; 2]| {
+        let batch = row_locks
+            .iter()
+            .enumerate()
+            .map(|(id, row_lock)| {
+                let mut arguments = json!({ "where": { "id": id } });
+                if let Some(row_lock) = row_lock {
+                    arguments["rowLock"] = json!(row_lock);
+                }
+                json!({ "modelName": "Cycle", "action": "findUnique", "query": { "arguments": arguments, "selection": { "$scalars": true } } })
+            })
+            .collect::<Vec<_>>();
+        let batch: JsonBatchQuery = serde_json::from_value(json!({ "batch": batch })).unwrap();
+        let QueryDocument::Multi(batch) = RequestBody::Json(JsonBody::Batch(batch))
+            .into_doc(&query_schema)
+            .unwrap()
+        else {
+            panic!("expected a batch");
+        };
+        batch.compact(&query_schema).is_compact()
+    };
+    assert!(compacts([None, None]), "control: plain findUniques compact");
+    assert!(!compacts([Some("update"), Some("update")]));
+    assert!(!compacts([None, Some("share")]));
 }
