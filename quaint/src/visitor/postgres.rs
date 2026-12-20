@@ -252,6 +252,15 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         self.write("::text) AS integer)::text END")
     }
 
+    fn visit_row_lock(&mut self, row_lock: RowLock<'a>) -> visitor::Result {
+        self.write(match row_lock.mode {
+            RowLockMode::Update => " FOR UPDATE OF ",
+            RowLockMode::NoKeyUpdate => " FOR NO KEY UPDATE OF ",
+            RowLockMode::Share => " FOR SHARE OF ",
+        })?;
+        self.surround_with(Self::C_BACKTICK_OPEN, Self::C_BACKTICK_CLOSE, |s| s.write(row_lock.of))
+    }
+
     fn visit_json_array_element_where(&mut self, element: JsonArrayElementWhere<'a>) -> visitor::Result {
         let mut exprs = element.exprs.into_iter();
         let (Some(array), Some(key), Some(equals)) = (exprs.next(), exprs.next(), exprs.next()) else {
@@ -1117,6 +1126,59 @@ mod tests {
         }
 
         result
+    }
+
+    // Prisma Lossless fork (raw SQL sweep, I-L): the row lock.
+    #[test]
+    fn test_row_lock_modes_after_limit_and_offset() {
+        for (mode, clause) in [
+            (RowLockMode::Update, "FOR UPDATE"),
+            (RowLockMode::NoKeyUpdate, "FOR NO KEY UPDATE"),
+            (RowLockMode::Share, "FOR SHARE"),
+        ] {
+            let query = Select::from_table(Table::from("users").alias("t0"))
+                .so_that(Column::from(("t0", "id")).equals(1))
+                .order_by(Column::from(("t0", "id")).ascend())
+                .limit(10)
+                .offset(5)
+                .lock_rows(mode, "t0");
+            let (sql, params) = Postgres::build(query).unwrap();
+            assert_eq!(
+                format!(
+                    r#"SELECT "t0".* FROM "users" AS "t0" WHERE "t0"."id" = $1 ORDER BY "t0"."id" ASC LIMIT $2 OFFSET $3 {clause} OF "t0""#
+                ),
+                sql
+            );
+            assert_eq!(vec![Value::int32(1), Value::int64(10), Value::int64(5)], params);
+        }
+    }
+
+    #[test]
+    fn test_row_lock_of_an_unaliased_table_and_before_a_comment() {
+        let query = Select::from_table("users")
+            .lock_rows(RowLockMode::Update, "users")
+            .comment("c");
+        let (sql, _) = Postgres::build(query).unwrap();
+        assert_eq!(r#"SELECT "users".* FROM "users" FOR UPDATE OF "users" /* c */"#, sql);
+    }
+
+    #[test]
+    fn test_row_lock_names_only_the_locked_table_of_a_join() {
+        let query = Select::from_table(Table::from("users").alias("u"))
+            .left_join(
+                Table::from("posts")
+                    .alias("p")
+                    .on(("u", "id").equals(Column::from(("p", "user_id")))),
+            )
+            .lock_rows(RowLockMode::Share, "u");
+        let (sql, _) = Postgres::build(query).unwrap();
+        assert!(sql.ends_with(r#" FOR SHARE OF "u""#), "{sql}");
+    }
+
+    #[test]
+    fn test_row_lock_is_refused_by_other_visitors() {
+        let query = Select::from_table("users").lock_rows(RowLockMode::Update, "users");
+        assert!(crate::visitor::Sqlite::build(query).is_err());
     }
 
     // Prisma Lossless fork (feature A): one clock per statement, defined once as a CTE.

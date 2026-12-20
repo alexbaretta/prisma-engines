@@ -170,6 +170,14 @@ pub trait Visitor<'a> {
         Err(unnest_strings_unsupported())
     }
 
+    /// Prisma Lossless fork (raw SQL sweep, I-L): a row lock, PostgreSQL only.
+    fn visit_row_lock(&mut self, _row_lock: RowLock<'a>) -> Result {
+        Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+            "A row lock is supported only on PostgreSQL.".into(),
+        ))
+        .build())
+    }
+
     /// Prisma Lossless fork (raw SQL sweep, I-3): a keyed JSON array element, PostgreSQL only.
     fn visit_json_array_element_where(&mut self, _element: JsonArrayElementWhere<'a>) -> Result {
         Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
@@ -469,6 +477,9 @@ pub trait Visitor<'a> {
             }
 
             self.visit_limit_and_offset(select.limit, select.offset)?;
+            if let Some(row_lock) = select.row_lock {
+                self.visit_row_lock(row_lock)?;
+            }
         } else if select.columns.is_empty() {
             self.write(" *")?;
         } else {

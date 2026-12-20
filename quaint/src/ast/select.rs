@@ -16,6 +16,28 @@ pub struct Select<'a> {
     pub(crate) joins: Vec<Join<'a>>,
     pub(crate) ctes: Vec<CommonTableExpression<'a>>,
     pub(crate) comment: Option<Cow<'a, str>>,
+    /// Prisma Lossless fork (raw SQL sweep, I-L): `FOR <mode> OF <table>`.
+    pub(crate) row_lock: Option<RowLock<'a>>,
+}
+
+/// Prisma Lossless fork (raw SQL sweep, I-L): a row-level lock taken by a `SELECT` on the rows of
+/// one of its tables. There is no wait policy: a conflicting lock waits.
+#[derive(Debug, PartialEq, Clone)]
+pub struct RowLock<'a> {
+    pub(crate) mode: RowLockMode,
+    /// The alias of the locked table, or its name when it has none.
+    pub(crate) of: Cow<'a, str>,
+}
+
+/// Prisma Lossless fork (raw SQL sweep, I-L): the strength of a [`RowLock`].
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
+pub enum RowLockMode {
+    /// `FOR UPDATE`.
+    Update,
+    /// `FOR NO KEY UPDATE`.
+    NoKeyUpdate,
+    /// `FOR SHARE`.
+    Share,
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -583,6 +605,23 @@ impl<'a> Select<'a> {
     /// # }
     pub fn offset(mut self, offset: usize) -> Self {
         self.offset = Some(Value::from(offset));
+        self
+    }
+
+    /// Prisma Lossless fork (raw SQL sweep, I-L): locks the selected rows of the table aliased (or
+    /// named) `of`, `FOR <mode> OF <of>` after `LIMIT` and `OFFSET`. PostgreSQL only.
+    ///
+    /// ```rust
+    /// # use quaint::{ast::*, visitor::{Visitor, Postgres}};
+    /// # fn main() -> Result<(), quaint::error::Error> {
+    /// let query = Select::from_table(Table::from("users").alias("u")).limit(1).lock_rows(RowLockMode::NoKeyUpdate, "u");
+    /// let (sql, _) = Postgres::build(query)?;
+    /// assert_eq!(r#"SELECT "u".* FROM "users" AS "u" LIMIT $1 FOR NO KEY UPDATE OF "u""#, sql);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn lock_rows<T: Into<Cow<'a, str>>>(mut self, mode: RowLockMode, of: T) -> Self {
+        self.row_lock = Some(RowLock { mode, of: of.into() });
         self
     }
 
