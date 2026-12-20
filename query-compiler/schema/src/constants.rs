@@ -79,6 +79,9 @@ pub mod db_clock {
     pub const INSTANT_STATEMENT: &str = "statement";
     /// Optional signed offset in seconds (a decimal); absent for the bare time.
     pub const OFFSET_SECONDS: &str = "offsetSeconds";
+    /// Optional signed offset in calendar months (an integer, raw SQL sweep I-2), applied before
+    /// the seconds offset.
+    pub const OFFSET_MONTHS: &str = "offsetMonths";
 }
 
 pub mod filters {

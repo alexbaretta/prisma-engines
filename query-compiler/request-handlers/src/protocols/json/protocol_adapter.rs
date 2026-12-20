@@ -244,7 +244,8 @@ impl<'a> JsonProtocolAdapter<'a> {
                     Ok(ArgumentValue::FieldRef(values))
                 }
                 // Prisma Lossless fork (feature A, H-13): `{ "$type": "DatabaseTime", "value":
-                // { "instant": "transaction" | "statement", "offsetSeconds"?: <Decimal or Param> } }`.
+                // { "instant": "transaction" | "statement", "offsetSeconds"?: <Decimal or Param>,
+                // "offsetMonths"?: <Int or Param> } }` (raw SQL sweep, I-2).
                 Some(custom_types::DB_CLOCK) => {
                     let value = obj
                         .remove(custom_types::VALUE)

@@ -157,7 +157,8 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         Ok(())
     }
 
-    /// The clock's instant, shifted by the offset (`+ make_interval(secs => $n)`) and then, for
+    /// The clock's instant, shifted by the months offset (`+ make_interval(months => $m)`), then by
+    /// the seconds offset (`+ make_interval(secs => $n)`), and then, for
     /// `timestamp` columns, converted with `AT TIME ZONE 'UTC'`. The statement instant is
     /// `(SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock")` and gives the
     /// statement the clock's CTE (see `define_db_clock`); the transaction instant (H-9, H-13) is
@@ -174,13 +175,19 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         if clock.at_utc {
             self.write("(")?;
         }
-        match clock.offset_seconds {
-            Some(offset) => {
-                self.write(format!("({read} + make_interval(secs => "))?;
-                self.visit_expression(*offset)?;
-                self.write("))")?;
-            }
-            None => self.write(read)?,
+        // Raw SQL sweep (I-2): months first, then seconds, each wrapping what comes before.
+        let opens = usize::from(clock.offset_months.is_some()) + usize::from(clock.offset_seconds.is_some());
+        self.write("(".repeat(opens))?;
+        self.write(read)?;
+        if let Some(months) = clock.offset_months {
+            self.write(" + make_interval(months => ")?;
+            self.visit_expression(*months)?;
+            self.write("))")?;
+        }
+        if let Some(seconds) = clock.offset_seconds {
+            self.write(" + make_interval(secs => ")?;
+            self.visit_expression(*seconds)?;
+            self.write("))")?;
         }
         if clock.at_utc {
             self.write(" AT TIME ZONE 'UTC')")?;
@@ -1102,8 +1109,8 @@ mod tests {
     fn test_db_clock_two_clocks_share_one_cte() {
         let query = Select::from_table("t")
             .column("id")
-            .so_that(Column::from("exp").greater_than(db_clock(None, false)))
-            .and_where(Column::from("seen").less_than(db_clock(Some(Value::double(60.0).into()), true)));
+            .so_that(Column::from("exp").greater_than(db_clock(None, None, false)))
+            .and_where(Column::from("seen").less_than(db_clock(Some(Value::double(60.0).into()), None, true)));
         let (sql, params) = Postgres::build(query).unwrap();
 
         assert_eq!(
@@ -1119,7 +1126,7 @@ mod tests {
     fn test_db_clock_in_a_subquery_is_defined_by_the_statement() {
         let inner = Select::from_table("t")
             .column("id")
-            .so_that(Column::from("exp").greater_than(db_clock(None, false)));
+            .so_that(Column::from("exp").greater_than(db_clock(None, None, false)));
         let query = Select::from_table(Table::from(inner).alias("w")).column(Column::from(("w", "id")));
         let (sql, _) = Postgres::build(query).unwrap();
 
@@ -1137,7 +1144,7 @@ mod tests {
             .column("val");
         let query = Select::from_table("one")
             .column("val")
-            .value(db_clock(None, false))
+            .value(db_clock(None, None, false))
             .with(cte);
         let (sql, _) = Postgres::build(query).unwrap();
 
@@ -1151,13 +1158,13 @@ mod tests {
 
     #[test]
     fn test_db_clock_in_insert_and_update() {
-        let insert = Insert::single_into("t").value("exp", db_clock(None, false));
+        let insert = Insert::single_into("t").value("exp", db_clock(None, None, false));
         let (sql, _) = Postgres::build(insert).unwrap();
         assert_eq!(format!(r#"{CLOCK_CTE}INSERT INTO "t" ("exp") VALUES ({CLOCK})"#), sql);
 
         let update = Update::table("t")
-            .set("exp", db_clock(None, false))
-            .so_that(Column::from("exp").less_than(db_clock(None, false)));
+            .set("exp", db_clock(None, None, false))
+            .so_that(Column::from("exp").less_than(db_clock(None, None, false)));
         let (sql, _) = Postgres::build(update).unwrap();
         assert_eq!(
             format!(r#"{CLOCK_CTE}UPDATE "t" SET "exp" = {CLOCK} WHERE "exp" < {CLOCK}"#),
@@ -1178,8 +1185,8 @@ mod tests {
     #[test]
     fn test_transaction_time_needs_no_cte() {
         let insert = Insert::single_into("t")
-            .value("created", db_transaction_time(None, false))
-            .value("seen", db_transaction_time(None, true));
+            .value("created", db_transaction_time(None, None, false))
+            .value("seen", db_transaction_time(None, None, true));
         let (sql, _) = Postgres::build(insert).unwrap();
         assert_eq!(
             r#"INSERT INTO "t" ("created","seen") VALUES (now(),(now() AT TIME ZONE 'UTC'))"#,
@@ -1190,8 +1197,15 @@ mod tests {
     #[test]
     fn test_transaction_time_with_an_offset() {
         let update = Update::table("t")
-            .set("revoked", db_transaction_time(Some(Value::double(-30.0).into()), true))
-            .so_that(Column::from("until").greater_than(db_transaction_time(Some(Value::double(60.0).into()), false)));
+            .set(
+                "revoked",
+                db_transaction_time(Some(Value::double(-30.0).into()), None, true),
+            )
+            .so_that(Column::from("until").greater_than(db_transaction_time(
+                Some(Value::double(60.0).into()),
+                None,
+                false,
+            )));
         let (sql, params) = Postgres::build(update).unwrap();
         assert_eq!(
             r#"UPDATE "t" SET "revoked" = ((now() + make_interval(secs => $1)) AT TIME ZONE 'UTC') WHERE "until" > (now() + make_interval(secs => $2))"#,
@@ -1209,7 +1223,7 @@ mod tests {
     #[test]
     #[cfg(feature = "sqlite")]
     fn test_db_clock_is_refused_by_other_visitors() {
-        let query = Select::default().value(db_clock(None, false));
+        let query = Select::default().value(db_clock(None, None, false));
         let error = crate::visitor::Sqlite::build(query).unwrap_err();
         assert!(error.to_string().contains("supported only on PostgreSQL"), "{error}");
     }

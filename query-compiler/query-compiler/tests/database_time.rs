@@ -348,3 +348,128 @@ fn names_the_api_in_refusals() {
         "`Prisma.statementTime()` cannot be used with the `@db.Time` field `opensAt`",
     );
 }
+
+/// A database time with offsets (raw SQL sweep, I-2).
+fn shifted(instant: &str, seconds: Option<&str>, months: Option<Value>) -> Value {
+    let mut value = json!({ "instant": instant });
+    if let Some(seconds) = seconds {
+        value["offsetSeconds"] = json!({ "$type": "Decimal", "value": seconds });
+    }
+    if let Some(months) = months {
+        value["offsetMonths"] = months;
+    }
+    json!({ "$type": "DatabaseTime", "value": value })
+}
+
+#[test]
+fn compiles_a_months_offset_alone() {
+    let plan = compile(
+        POSTGRES_SCHEMA,
+        SqlFamily::Postgres,
+        find_tokens(json!({ "expiresAt": { "gt": shifted("transaction", None, Some(json!(-3))) } })),
+    )
+    .unwrap();
+    let sql = single_line(&plan);
+    assert!(
+        sql.contains(r#""Token"."expiresAt" > (now() + make_interval(months => $1))"#),
+        "{plan}"
+    );
+    assert!(sql.contains("-3"), "{plan}");
+}
+
+#[test]
+fn applies_months_before_seconds() {
+    let plan = compile(
+        POSTGRES_SCHEMA,
+        SqlFamily::Postgres,
+        find_tokens(json!({
+            "expiresAt": { "gt": shifted("statement", Some("-1"), Some(json!(-1))) },
+            "seenAt": { "lte": shifted("transaction", Some("60"), Some(json!(2))) }
+        })),
+    )
+    .unwrap();
+    let sql = single_line(&plan);
+    assert!(
+        sql.contains(
+            r#""Token"."expiresAt" > (((SELECT "__prisma_clock"."statement_timestamp" FROM "__prisma_clock") + make_interval(months => $1)) + make_interval(secs => $2))"#
+        ),
+        "{plan}"
+    );
+    assert!(
+        sql.contains(
+            r#""Token"."seenAt" <= (((now() + make_interval(months => $3)) + make_interval(secs => $4)) AT TIME ZONE 'UTC')"#
+        ),
+        "{plan}"
+    );
+}
+
+#[test]
+fn binds_a_months_placeholder() {
+    let plan = compile(
+        POSTGRES_SCHEMA,
+        SqlFamily::Postgres,
+        find_tokens(json!({
+            "expiresAt": {
+                "gt": shifted("transaction", None, Some(json!({ "$type": "Param", "value": { "name": "%1", "type": "Int" } })))
+            }
+        })),
+    )
+    .unwrap();
+    let sql = single_line(&plan);
+    assert!(
+        sql.contains(r#""Token"."expiresAt" > (now() + make_interval(months => $1))"#),
+        "{plan}"
+    );
+    assert!(sql.contains("%1"), "{plan}");
+}
+
+#[test]
+fn writes_a_months_offset_as_data() {
+    let plan = compile(
+        POSTGRES_SCHEMA,
+        SqlFamily::Postgres,
+        json!({
+            "modelName": "Token",
+            "action": "updateMany",
+            "query": {
+                "arguments": {
+                    "where": { "id": 1 },
+                    "data": { "seenAt": shifted("transaction", None, Some(json!(1))) }
+                },
+                "selection": { "count": true }
+            }
+        }),
+    )
+    .unwrap();
+    let sql = single_line(&plan);
+    assert!(
+        sql.contains(r#""seenAt" = ((now() + make_interval(months => $1)) AT TIME ZONE 'UTC')"#),
+        "{plan}"
+    );
+}
+
+#[test]
+fn rejects_a_months_offset_that_is_not_a_32_bit_integer() {
+    // A fractional value is truncated by the document parser, as for every `Int` input (upstream);
+    // the client refuses it (`plusMonths`/`minusMonths` take a safe integer).
+    assert_rejected(
+        compile(
+            POSTGRES_SCHEMA,
+            SqlFamily::Postgres,
+            find_tokens(json!({ "expiresAt": { "gt": shifted("transaction", None, Some(json!(3_000_000_000_i64))) } })),
+        ),
+        "must be a 32-bit integer",
+    );
+}
+
+#[test]
+fn rejects_a_months_offset_on_sqlite() {
+    assert_rejected(
+        compile(
+            &sqlite_schema(),
+            SqlFamily::Sqlite,
+            find_tokens(json!({ "expiresAt": { "gt": shifted("transaction", None, Some(json!(1))) } })),
+        ),
+        "supported only on PostgreSQL",
+    );
+}

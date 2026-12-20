@@ -2,15 +2,18 @@ use prisma_value::PrismaValue;
 
 /// Prisma Lossless fork (feature A, H-13): a database time, never evaluated in the client: the
 /// query builder renders it as SQL. It reads one of two instants (see [`DbClockInstant`]),
-/// optionally shifted by a number of seconds.
+/// optionally shifted by a number of calendar months and then by a number of seconds (raw SQL
+/// sweep, I-2: months always apply first, because interval arithmetic does not commute).
 ///
-/// A bare time has no offset at all (not a zero offset), so it renders without an interval even
-/// when the offset of an offset time is a placeholder whose value the compiler cannot see.
+/// A missing offset is absent (not zero), so it renders without an interval even when another
+/// time's offset is a placeholder whose value the compiler cannot see.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct DbClock {
     instant: DbClockInstant,
     /// Signed offset in seconds: a `Float` (decimal) value or a `Placeholder` bound at execution.
     offset_seconds: Option<PrismaValue>,
+    /// Signed offset in calendar months: an `Int` value or a `Placeholder` bound at execution.
+    offset_months: Option<PrismaValue>,
 }
 
 /// The instant a [`DbClock`] reads.
@@ -24,19 +27,17 @@ pub enum DbClockInstant {
 }
 
 impl DbClock {
-    /// The instant itself, without an offset.
-    pub fn bare(instant: DbClockInstant) -> Self {
+    /// The instant shifted by `offset_months` (an integer or a placeholder) and then by
+    /// `offset_seconds` (a decimal or a placeholder), each when given.
+    pub fn new(
+        instant: DbClockInstant,
+        offset_seconds: Option<PrismaValue>,
+        offset_months: Option<PrismaValue>,
+    ) -> Self {
         Self {
             instant,
-            offset_seconds: None,
-        }
-    }
-
-    /// The instant shifted by `offset_seconds` (a decimal value or a placeholder).
-    pub fn with_offset(instant: DbClockInstant, offset_seconds: PrismaValue) -> Self {
-        Self {
-            instant,
-            offset_seconds: Some(offset_seconds),
+            offset_seconds,
+            offset_months,
         }
     }
 
@@ -46,5 +47,9 @@ impl DbClock {
 
     pub fn offset_seconds(&self) -> Option<&PrismaValue> {
         self.offset_seconds.as_ref()
+    }
+
+    pub fn offset_months(&self) -> Option<&PrismaValue> {
+        self.offset_months.as_ref()
     }
 }

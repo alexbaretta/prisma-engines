@@ -33,6 +33,9 @@ fn db_clock_input_object_type<'a>() -> InputObjectType<'a> {
             input_field(db_clock::OFFSET_SECONDS, vec![InputType::decimal()], None)
                 .optional()
                 .parameterizable(),
+            input_field(db_clock::OFFSET_MONTHS, vec![InputType::int()], None)
+                .optional()
+                .parameterizable(),
         ]
     });
     object

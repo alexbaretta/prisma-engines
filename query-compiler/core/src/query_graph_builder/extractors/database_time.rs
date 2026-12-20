@@ -4,7 +4,6 @@ use crate::{ParsedInputMap, ParsedInputValue, QueryGraphBuilderError, QueryGraph
 use psl::datamodel_connector::Flavour;
 use query_structure::{DbClock, DbClockInstant, PrismaValue, ScalarFieldRef};
 use schema::{ObjectTag, constants::db_clock};
-use std::convert::TryInto;
 
 /// Whether `input` is the database clock (the query schema tags its input object).
 pub(crate) fn is_db_clock(input: &ParsedInputValue<'_>) -> bool {
@@ -34,33 +33,43 @@ pub(crate) fn parse_db_clock(field: &ScalarFieldRef, mut map: ParsedInputMap<'_>
         )));
     }
 
-    match map.swap_remove(db_clock::OFFSET_SECONDS) {
-        None => Ok(DbClock::bare(instant)),
-        Some(offset) => {
-            let offset: PrismaValue = offset.try_into()?;
-            match offset {
-                PrismaValue::Float(_) | PrismaValue::Placeholder(_) => Ok(DbClock::with_offset(instant, offset)),
-                other => Err(QueryGraphBuilderError::InputError(format!(
+    let offset_seconds = match map.swap_remove(db_clock::OFFSET_SECONDS) {
+        None => None,
+        Some(offset) => match PrismaValue::try_from(offset)? {
+            offset @ (PrismaValue::Float(_) | PrismaValue::Placeholder(_)) => Some(offset),
+            other => {
+                return Err(QueryGraphBuilderError::InputError(format!(
                     "The offset of `{api}` must be a number of seconds, found {other:?}."
-                ))),
+                )));
             }
-        }
-    }
+        },
+    };
+    // Raw SQL sweep (I-2): PostgreSQL's `make_interval` takes the months as an `integer`.
+    let offset_months = match map.swap_remove(db_clock::OFFSET_MONTHS) {
+        None => None,
+        Some(offset) => match PrismaValue::try_from(offset)? {
+            PrismaValue::Int(months) if i32::try_from(months).is_ok() => Some(PrismaValue::Int(months)),
+            offset @ PrismaValue::Placeholder(_) => Some(offset),
+            other => {
+                return Err(QueryGraphBuilderError::InputError(format!(
+                    "The months offset of `{api}` must be a 32-bit integer, found {other:?}."
+                )));
+            }
+        },
+    };
+    Ok(DbClock::new(instant, offset_seconds, offset_months))
 }
 
 fn parse_instant(map: &mut ParsedInputMap<'_>) -> QueryGraphBuilderResult<DbClockInstant> {
     let instant = match map.swap_remove(db_clock::INSTANT) {
-        Some(value) => {
-            let value: PrismaValue = value.try_into()?;
-            match value {
-                PrismaValue::String(instant) => instant,
-                other => {
-                    return Err(QueryGraphBuilderError::InputError(format!(
-                        "The instant of a database time must be a string, found {other:?}."
-                    )));
-                }
+        Some(value) => match PrismaValue::try_from(value)? {
+            PrismaValue::String(instant) => instant,
+            other => {
+                return Err(QueryGraphBuilderError::InputError(format!(
+                    "The instant of a database time must be a string, found {other:?}."
+                )));
             }
-        }
+        },
         None => {
             return Err(QueryGraphBuilderError::InputError(
                 "A database time must name its instant (`transaction` or `statement`).".to_owned(),

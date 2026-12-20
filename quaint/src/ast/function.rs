@@ -154,7 +154,8 @@ impl<'a> FunctionType<'a> {
             Self::TextSearch(f) => &f.exprs,
             Self::TextSearchRelevance(f) => &f.exprs,
             Self::Stringify(f) => slice::from_ref(&f.expression),
-            Self::DbClock(f) => f.offset_seconds.as_deref().map(slice::from_ref).unwrap_or(&[]),
+            // Its offsets are not arbitrary arguments (raw SQL sweep, I-2: there may be two).
+            Self::DbClock(_) => &[],
             Self::TimestamptzCast(f) => slice::from_ref(&f.expr),
             Self::JsonArrayElementsLike(f) => &f.exprs,
             Self::DateTrunc(f) => slice::from_ref(&f.expr),
