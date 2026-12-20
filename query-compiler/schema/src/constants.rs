@@ -187,6 +187,14 @@ pub mod ordering {
     pub const SORT: &str = "sort";
     pub const NULLS: &str = "nulls";
     pub const FIELDS: &str = "fields";
+    // Prisma Lossless fork (raw SQL sweep, I-3): JSON text ordering and a keyed array element.
+    pub const AS: &str = "as";
+    pub const COLLATION: &str = "collation";
+    pub const JSON_ORDER_AS: &str = "JsonOrderAs";
+    pub const TEXT: &str = "text";
+    pub const JSON_ORDER_COLLATION: &str = "JsonOrderCollation";
+    pub const BYTES: &str = "bytes";
+    pub const KEY: &str = "key";
 }
 
 pub mod json_null {

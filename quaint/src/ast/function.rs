@@ -132,6 +132,8 @@ pub(crate) enum FunctionType<'a> {
     CollateC(CollateC<'a>),
     /// Prisma Lossless fork (H-12 P2).
     TextStartsWith(TextStartsWith<'a>),
+    /// Prisma Lossless fork (raw SQL sweep, I-3).
+    JsonArrayElementWhere(JsonArrayElementWhere<'a>),
 }
 
 impl<'a> FunctionType<'a> {
@@ -165,6 +167,7 @@ impl<'a> FunctionType<'a> {
             Self::JsonArrayElementsSome(f) => slice::from_ref(&f.array),
             Self::JsonStringElement(f) => &f.exprs,
             Self::CollateC(f) => slice::from_ref(&f.expr),
+            Self::JsonArrayElementWhere(f) => &f.exprs,
             Self::TextStartsWith(f) => &f.exprs,
             Self::RowToJson(_)
             | Self::AggregateFilter(_)
@@ -219,7 +222,8 @@ impl<'a> FunctionType<'a> {
             | Self::JsonArrayElementsSome(_)
             | Self::JsonStringElement(_)
             | Self::CollateC(_)
-            | Self::TextStartsWith(_) => return None,
+            | Self::TextStartsWith(_)
+            | Self::JsonArrayElementWhere(_) => return None,
         };
         Some(name)
     }

@@ -289,7 +289,7 @@ fn refusals() {
         ),
         (
             json!({ "orderBy": [{ "owner": { "name": "asc" } }], "keysetAfter": ["x"] }),
-            "page by plain scalar fields and `_coalesce` only",
+            "page by plain scalar fields, `_coalesce` and JSON text",
         ),
         (
             json!({ "keysetAfter": ["x"] }),

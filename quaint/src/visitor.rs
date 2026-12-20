@@ -170,6 +170,14 @@ pub trait Visitor<'a> {
         Err(unnest_strings_unsupported())
     }
 
+    /// Prisma Lossless fork (raw SQL sweep, I-3): a keyed JSON array element, PostgreSQL only.
+    fn visit_json_array_element_where(&mut self, _element: JsonArrayElementWhere<'a>) -> Result {
+        Err(crate::error::Error::builder(crate::error::ErrorKind::QueryInvalidInput(
+            "A JSON array element selected by key is supported only on PostgreSQL.".into(),
+        ))
+        .build())
+    }
+
     /// Prisma Lossless fork (H-12 P2): `COLLATE "C"`, PostgreSQL only.
     fn visit_collate_c(&mut self, _collate: CollateC<'a>) -> Result {
         Err(unnest_strings_unsupported())
@@ -1379,6 +1387,7 @@ pub trait Visitor<'a> {
             // Prisma Lossless fork (H-12 P2): rendered by the PostgreSQL visitor only.
             FunctionType::JsonStringElement(element) => self.visit_json_string_element(element)?,
             FunctionType::CollateC(collate) => self.visit_collate_c(collate)?,
+            FunctionType::JsonArrayElementWhere(element) => self.visit_json_array_element_where(element)?,
             FunctionType::TextStartsWith(starts_with) => self.visit_text_starts_with(starts_with)?,
             FunctionType::TimestamptzCast(cast) => {
                 self.surround_with("(", ")", |s| s.visit_expression(*cast.expr))?;

@@ -86,11 +86,12 @@ impl OrderBy {
         })
     }
 
-    /// Prisma Lossless fork (H-5): ordering by the value at `json_path` inside the Json `field`.
+    /// Prisma Lossless fork (H-5, raw SQL sweep I-3): ordering by the value `json_path` reads inside
+    /// the Json `field`.
     pub fn scalar_json_path(
         field: ScalarFieldRef,
         path: Vec<OrderByHop>,
-        json_path: Vec<String>,
+        json_path: JsonOrderPath,
         sort_order: SortOrder,
         nulls_order: Option<NullsOrder>,
     ) -> Self {
@@ -195,7 +196,37 @@ pub struct OrderByScalar {
     pub nulls_order: Option<NullsOrder>,
     /// Prisma Lossless fork (H-5): order by the value at this path inside a Json field (PostgreSQL
     /// `#>`), not by the field itself.
-    pub json_path: Option<Vec<String>>,
+    pub json_path: Option<JsonOrderPath>,
+}
+
+/// Prisma Lossless fork (H-5, raw SQL sweep I-3): the value an ordering reads inside a Json field.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct JsonOrderPath {
+    /// The path from the field's document (to the array, when `element_where` is given).
+    pub path: Vec<String>,
+    /// The first element of the array at `path` whose member `key` is the string `equals`, then
+    /// the path inside that element.
+    pub element_where: Option<JsonElementWhere>,
+    /// Order by the value's text (`#>>`) instead of its jsonb value, in this collation.
+    pub text: Option<JsonTextCollation>,
+}
+
+/// Prisma Lossless fork (raw SQL sweep, I-3): selecting an array element by a string member.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct JsonElementWhere {
+    pub key: String,
+    pub equals: String,
+    /// The path inside the selected element.
+    pub path: Vec<String>,
+}
+
+/// Prisma Lossless fork (raw SQL sweep, I-3): the collation of a JSON text ordering.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum JsonTextCollation {
+    /// The database's collation.
+    Database,
+    /// Byte order (`COLLATE "C"`).
+    Bytes,
 }
 
 impl OrderByScalar {

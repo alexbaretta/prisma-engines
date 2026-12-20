@@ -1338,28 +1338,80 @@ fn keyset_key_expression(key: &KeysetKey, alias: Option<Alias>, ctx: &Context<'_
                 .collect::<Vec<_>>(),
         )
         .into(),
+        KeysetKey::JsonText(field, json_path) => {
+            crate::ordering::json_order_expression(field.aliased_col(alias, ctx).into(), json_path)
+        }
     }
 }
 
-/// Prisma Lossless fork (H-12 P3): `(k1, k2, ..) > (v1, v2, ..)` (`<` descending).
+/// Prisma Lossless fork (H-12 P3): `(k1, k2, ..) > (v1, v2, ..)` (`<` descending). With a nullable
+/// key (raw SQL sweep, I-3), whose nulls sort last ascending and first descending, the comparison is
+/// spelled out as `OR` of prefix equalities, because a row comparison is never true across a null.
 fn keyset_condition(filter: &KeysetFilter, alias: Option<Alias>, ctx: &Context<'_>) -> ConditionTree<'static> {
     let keys: Vec<Expression<'static>> = filter
         .keys
         .iter()
         .map(|key| keyset_key_expression(key, alias, ctx))
         .collect();
-    let values: Vec<Expression<'static>> = filter
+    let values: Vec<Option<Expression<'static>>> = filter
         .keys
         .iter()
         .zip(&filter.values)
-        .map(|(key, value)| convert_pv(&key.fields()[0], value.clone(), ctx))
+        .map(|(key, value)| match (key, value) {
+            (_, PrismaValue::Null) => None,
+            (KeysetKey::JsonText(..), PrismaValue::String(text)) => Some(Value::text(text.clone()).into()),
+            (key, value) => Some(convert_pv(&key.fields()[0], value.clone(), ctx)),
+        })
         .collect();
-    let (keys, values) = (Row::from(keys), Row::from(values));
-    let comparison = match filter.sort_order {
-        SortOrder::Ascending => keys.greater_than(values),
-        SortOrder::Descending => keys.less_than(values),
+
+    if !filter.keys.iter().any(KeysetKey::is_nullable) {
+        let values: Vec<Expression<'static>> = values
+            .into_iter()
+            .map(|value| value.expect("only a nullable keyset key takes null"))
+            .collect();
+        let (keys, values) = (Row::from(keys), Row::from(values));
+        let comparison = match filter.sort_order {
+            SortOrder::Ascending => keys.greater_than(values),
+            SortOrder::Descending => keys.less_than(values),
+        };
+        return ConditionTree::single(comparison);
+    }
+
+    let equal = |key: &Expression<'static>, value: &Option<Expression<'static>>| -> ConditionTree<'static> {
+        match value {
+            None => ConditionTree::single(key.clone().is_null()),
+            Some(value) => ConditionTree::single(key.clone().equals(value.clone())),
+        }
     };
-    ConditionTree::single(comparison)
+    let after =
+        |nullable: bool, key: &Expression<'static>, value: &Option<Expression<'static>>| -> ConditionTree<'static> {
+            match (filter.sort_order, value) {
+                (SortOrder::Ascending, Some(value)) if !nullable => {
+                    ConditionTree::single(key.clone().greater_than(value.clone()))
+                }
+                // Nulls sort last ascending: nothing comes after one, every null after a value.
+                (SortOrder::Ascending, None) => ConditionTree::NegativeCondition,
+                (SortOrder::Ascending, Some(value)) => ConditionTree::Or(vec![
+                    key.clone().greater_than(value.clone()).into(),
+                    key.clone().is_null().into(),
+                ]),
+                // Nulls sort first descending: every value comes after one, no null after a value.
+                (SortOrder::Descending, None) => ConditionTree::single(key.clone().is_not_null()),
+                (SortOrder::Descending, Some(value)) => ConditionTree::single(key.clone().less_than(value.clone())),
+            }
+        };
+    let branches: Vec<Expression<'static>> = (0..keys.len())
+        .map(|position| {
+            let mut conditions: Vec<Expression<'static>> = keys[..position]
+                .iter()
+                .zip(&values[..position])
+                .map(|(key, value)| equal(key, value).into())
+                .collect();
+            conditions.push(after(filter.keys[position].is_nullable(), &keys[position], &values[position]).into());
+            ConditionTree::And(conditions).into()
+        })
+        .collect();
+    ConditionTree::Or(branches)
 }
 
 impl FilterVisitor {

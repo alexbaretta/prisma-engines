@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use super::*;
-use constants::{aggregations, filters, ordering};
+use constants::{aggregations, filters, metrics, ordering};
 use output_types::aggregation;
 use query_structure::prelude::ParentContainer;
 
@@ -172,16 +172,38 @@ fn orderby_field_mapper<'a>(
     }
 }
 
-/// Prisma Lossless fork (H-5): `{ path: [...], sort, nulls? }`, ordering by the jsonb value at `path`.
+/// Prisma Lossless fork (H-5): `{ path: [...], sort, nulls? }`, ordering by the jsonb value at `path`;
+/// (raw SQL sweep, I-3) `elementWhere?: { key, equals, path? }` selects the first element of the
+/// array at `path` whose member `key` is the string `equals` and reads `path` inside it, and
+/// `as: 'text'` with `collation?: 'bytes'` orders by the value's text.
 fn json_path_order_object_type<'a>() -> InputObjectType<'a> {
     let ident = Identifier::new_prisma("JsonPathOrderInput");
 
     let mut input_object = init_input_object_type(ident);
     input_object.set_fields(|| {
+        let mut element_where = init_input_object_type(Identifier::new_prisma("JsonPathOrderElementWhereInput"));
+        element_where.set_fields(|| {
+            vec![
+                simple_input_field(ordering::KEY, InputType::string(), None),
+                simple_input_field(filters::EQUALS, InputType::string(), None),
+                simple_input_field(filters::PATH, InputType::list(InputType::string()), None).optional(),
+            ]
+        });
+        let json_order_as = EnumType::string(
+            Identifier::new_prisma(ordering::JSON_ORDER_AS),
+            vec![ordering::TEXT.to_owned()],
+        );
+        let json_order_collation = EnumType::string(
+            Identifier::new_prisma(ordering::JSON_ORDER_COLLATION),
+            vec![ordering::BYTES.to_owned()],
+        );
         vec![
             simple_input_field(filters::PATH, InputType::list(InputType::string()), None),
+            simple_input_field(metrics::ELEMENT_WHERE, InputType::object(element_where), None).optional(),
             simple_input_field(ordering::SORT, InputType::Enum(sort_order_enum()), None),
             simple_input_field(ordering::NULLS, InputType::Enum(nulls_order_enum()), None).optional(),
+            simple_input_field(ordering::AS, InputType::Enum(json_order_as), None).optional(),
+            simple_input_field(ordering::COLLATION, InputType::Enum(json_order_collation), None).optional(),
         ]
     });
     input_object

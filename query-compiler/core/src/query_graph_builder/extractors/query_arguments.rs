@@ -3,8 +3,8 @@ use crate::{
     QueryGraphBuilderError, QueryGraphBuilderResult,
     query_document::{ParsedArgument, ParsedInputMap},
 };
-use query_structure::{QueryArguments, prelude::*};
-use schema::constants::{aggregations, args, filters, ordering};
+use query_structure::{JsonElementWhere, JsonOrderPath, JsonTextCollation, QueryArguments, prelude::*};
+use schema::constants::{aggregations, args, filters, metrics, ordering};
 use std::convert::TryInto;
 
 /// Expects the caller to know that it is structurally guaranteed that query arguments can be extracted,
@@ -156,20 +156,44 @@ fn process_order_object(
                     let ParsedInputValue::Map(mut map) = field_value else {
                         unreachable!()
                     };
-                    let json_path = match map.swap_remove(filters::PATH).unwrap() {
-                        ParsedInputValue::List(elements) => elements
-                            .into_iter()
-                            .map(|element| {
-                                PrismaValue::try_from(element)?
+                    let json_path = string_path(map.swap_remove(filters::PATH).unwrap())?;
+                    // Raw SQL sweep (I-3): a keyed array element, and text order.
+                    let element_where = match map.swap_remove(metrics::ELEMENT_WHERE) {
+                        None => None,
+                        Some(element_where) => {
+                            let mut element_where: ParsedInputMap<'_> = element_where.try_into()?;
+                            let mut string = |name: &str| -> QueryGraphBuilderResult<String> {
+                                PrismaValue::try_from(element_where.swap_remove(name).unwrap())?
                                     .into_string()
-                                    .ok_or_else(|| QueryGraphBuilderError::InputError("`path` takes strings".into()))
-                            })
-                            .collect::<QueryGraphBuilderResult<Vec<String>>>()?,
-                        _ => {
+                                    .ok_or_else(|| {
+                                        QueryGraphBuilderError::InputError(format!(
+                                            "`elementWhere.{name}` takes a string"
+                                        ))
+                                    })
+                            };
+                            let (key, equals) = (string(ordering::KEY)?, string(filters::EQUALS)?);
+                            let path = match element_where.swap_remove(filters::PATH) {
+                                Some(path) => string_path(path)?,
+                                None => vec![],
+                            };
+                            Some(JsonElementWhere { key, equals, path })
+                        }
+                    };
+                    let as_text = map.swap_remove(ordering::AS).is_some();
+                    let text = match (as_text, map.swap_remove(ordering::COLLATION)) {
+                        (false, None) => None,
+                        (true, None) => Some(JsonTextCollation::Database),
+                        (true, Some(_)) => Some(JsonTextCollation::Bytes),
+                        (false, Some(_)) => {
                             return Err(QueryGraphBuilderError::InputError(
-                                "`path` takes a list of strings".into(),
+                                "`collation` orders a JSON value's text: it needs `as: 'text'`.".into(),
                             ));
                         }
+                    };
+                    let json_path = JsonOrderPath {
+                        path: json_path,
+                        element_where,
+                        text,
                     };
                     let (sort_order, nulls_order) = extract_order_by_args(ParsedInputValue::Map(map))?;
                     Ok(Some(OrderBy::scalar_json_path(
@@ -448,4 +472,21 @@ fn finalize_arguments(mut args: QueryArguments, model: &Model) -> QueryGraphBuil
     }
 
     Ok(args)
+}
+
+/// Prisma Lossless fork (H-5): a JSON path as a list of strings.
+fn string_path(path: ParsedInputValue<'_>) -> QueryGraphBuilderResult<Vec<String>> {
+    match path {
+        ParsedInputValue::List(elements) => elements
+            .into_iter()
+            .map(|element| {
+                PrismaValue::try_from(element)?
+                    .into_string()
+                    .ok_or_else(|| QueryGraphBuilderError::InputError("`path` takes strings".into()))
+            })
+            .collect(),
+        _ => Err(QueryGraphBuilderError::InputError(
+            "`path` takes a list of strings".into(),
+        )),
+    }
 }

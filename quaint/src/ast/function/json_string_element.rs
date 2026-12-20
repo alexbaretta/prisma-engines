@@ -92,3 +92,41 @@ pub fn text_starts_with<'a>(text: impl Into<Expression<'a>>, prefix: impl Into<S
     }
     .into()
 }
+
+/// Prisma Lossless fork (raw SQL sweep, I-3): the first element of a JSON array whose member `key`
+/// is the JSON string `equals`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JsonArrayElementWhere<'a> {
+    /// `[array, key, equals]`.
+    pub(crate) exprs: Vec<Expression<'a>>,
+}
+
+/// The first element (in array order) of the `jsonb` array `array` that is an object whose member
+/// `key` is the JSON string `equals`; SQL NULL when there is none or `array` is not an array. The
+/// key and the value are bound as jsonpath variables, never written into the path. PostgreSQL only.
+///
+/// ```rust
+/// # use quaint::{ast::*, visitor::{Visitor, Postgres}};
+/// # fn main() -> Result<(), quaint::error::Error> {
+/// let query = Select::from_table("t").value(json_array_element_where(Column::from("a"), "id", "x"));
+/// let (sql, params) = Postgres::build(query)?;
+/// assert_eq!(
+///     r#"SELECT jsonb_path_query_first("a", 'strict $[*] ? (exists (@.keyvalue() ? (@.key == $k && @.value == $v)))', jsonb_build_object('k', $1::text, 'v', $2::text), true) FROM "t""#,
+///     sql
+/// );
+/// assert_eq!(vec![Value::text("id"), Value::text("x")], params);
+/// # Ok(())
+/// # }
+/// ```
+pub fn json_array_element_where<'a>(
+    array: impl Into<Expression<'a>>,
+    key: impl Into<Expression<'a>>,
+    equals: impl Into<Expression<'a>>,
+) -> Function<'a> {
+    Function {
+        typ_: FunctionType::JsonArrayElementWhere(JsonArrayElementWhere {
+            exprs: vec![array.into(), key.into(), equals.into()],
+        }),
+        alias: None,
+    }
+}

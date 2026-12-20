@@ -5,8 +5,8 @@ use super::*;
 use crate::{QueryGraphBuilderError, QueryGraphBuilderResult, query_document::ParsedInputMap};
 use bigdecimal::BigDecimal;
 use query_structure::{
-    Filter, KeysetFilter, KeysetKey, OrUnionBranch, OrUnionFilter, OrderBy, PrismaValue, QueryArguments, ScalarCompare,
-    ScalarFieldRef, SortOrder, Take, TypeIdentifier, prelude::*,
+    Filter, KeysetFilter, KeysetKey, NullsOrder, OrUnionBranch, OrUnionFilter, OrderBy, PrismaValue, QueryArguments,
+    ScalarCompare, ScalarFieldRef, SortOrder, Take, TypeIdentifier, prelude::*,
 };
 use schema::constants::args;
 use std::str::FromStr;
@@ -119,14 +119,35 @@ fn keyset_keys(order_by: &[OrderBy], context: &str) -> QueryGraphBuilderResult<(
             OrderBy::Scalar(o) if o.path.is_empty() && o.json_path.is_none() && o.nulls_order.is_none() => {
                 Ok((KeysetKey::Field(o.field.clone()), o.sort_order))
             }
+            // Raw SQL sweep (I-3): a JSON text key, nulls where PostgreSQL puts them by default.
+            OrderBy::Scalar(o)
+                if o.path.is_empty()
+                    && o.json_path.as_ref().is_some_and(|json_path| json_path.text.is_some())
+                    && o.nulls_order
+                        .as_ref()
+                        .is_none_or(|nulls| default_nulls(o.sort_order) == *nulls) =>
+            {
+                Ok((
+                    KeysetKey::JsonText(o.field.clone(), o.json_path.clone().unwrap()),
+                    o.sort_order,
+                ))
+            }
             OrderBy::Coalesce(o) => Ok((KeysetKey::Coalesce(o.fields.clone()), o.sort_order)),
             _ => Err(input_error(format!(
-                "`keysetAfter` and `orStrategy` page by plain scalar fields and `_coalesce` only; `{context}` holds \
-                 another ordering."
+                "`keysetAfter` and `orStrategy` page by plain scalar fields, `_coalesce` and JSON text \
+                 (`as: 'text'`, nulls last ascending and first descending) only; `{context}` holds another ordering."
             ))),
         })
         .collect::<QueryGraphBuilderResult<Vec<_>>>()
         .map(|keys| keys.into_iter().unzip())
+}
+
+/// Where PostgreSQL sorts nulls by default: last ascending, first descending.
+fn default_nulls(sort_order: SortOrder) -> NullsOrder {
+    match sort_order {
+        SortOrder::Ascending => NullsOrder::Last,
+        SortOrder::Descending => NullsOrder::First,
+    }
 }
 
 fn single_direction(orders: &[SortOrder]) -> QueryGraphBuilderResult<SortOrder> {
@@ -159,7 +180,16 @@ fn keyset_values(raw: ParsedInputValue<'_>, keys: &[KeysetKey]) -> QueryGraphBui
             };
             let value: serde_json::Value = serde_json::from_str(&json)
                 .map_err(|err| input_error(format!("`keysetAfter[{index}]` is not valid: {err}")))?;
-            key_value(index, &key.fields()[0], value)
+            match (key, value) {
+                // Raw SQL sweep (I-3): a JSON text key's position is a string or null.
+                (KeysetKey::JsonText(..), serde_json::Value::String(text)) => Ok(PrismaValue::String(text)),
+                (KeysetKey::JsonText(..), serde_json::Value::Null) => Ok(PrismaValue::Null),
+                (KeysetKey::JsonText(field, _), _) => Err(input_error(format!(
+                    "`keysetAfter[{index}]` orders by the text of `{}`: it takes a string or null.",
+                    field.name()
+                ))),
+                (key, value) => key_value(index, &key.fields()[0], value),
+            }
         })
         .collect()
 }

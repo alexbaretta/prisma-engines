@@ -6,6 +6,29 @@ use quaint::ast::*;
 use query_builder::QueryArgumentsExt;
 use query_structure::*;
 
+/// Prisma Lossless fork (H-5, raw SQL sweep I-3): the value `json_path` reads inside the Json
+/// `document`: its jsonb value (`#>`), or its text (`#>>`, in byte order for `Bytes`); through the
+/// first element of the array at its path whose member `key` is `equals` when it selects one.
+pub(crate) fn json_order_expression(document: Expression<'static>, json_path: &JsonOrderPath) -> Expression<'static> {
+    let as_text = json_path.text.is_some();
+    let value: Expression<'static> = match &json_path.element_where {
+        None => json_extract(document, JsonPath::array(json_path.path.clone()), as_text).into(),
+        Some(element_where) => {
+            let array = json_extract(document, JsonPath::array(json_path.path.clone()), false);
+            let element = json_array_element_where(
+                array,
+                Value::text(element_where.key.clone()),
+                Value::text(element_where.equals.clone()),
+            );
+            json_extract(element, JsonPath::array(element_where.path.clone()), as_text).into()
+        }
+    };
+    match json_path.text {
+        Some(JsonTextCollation::Bytes) => collate_c(value).into(),
+        _ => value,
+    }
+}
+
 static ORDER_JOIN_PREFIX: &str = "orderby_";
 static ORDER_AGGREGATOR_ALIAS: &str = "orderby_aggregator";
 
@@ -66,9 +89,9 @@ impl OrderByBuilder {
         ctx: &Context<'_>,
     ) -> OrderByDefinition {
         let (joins, order_column) = self.compute_joins_scalar(order_by, ctx);
-        // Prisma Lossless fork (H-5): the jsonb value at a path inside a Json field.
+        // Prisma Lossless fork (H-5): the value at a path inside a Json field.
         let order_column: Expression<'static> = match &order_by.json_path {
-            Some(path) => json_extract(order_column, JsonPath::array(path.clone()), false).into(),
+            Some(json_path) => json_order_expression(order_column.into(), json_path),
             None => order_column.into(),
         };
         let order: Option<Order> = Some(into_order(

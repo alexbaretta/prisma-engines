@@ -252,6 +252,24 @@ impl<'a> Visitor<'a> for Postgres<'a> {
         self.write("::text) AS integer)::text END")
     }
 
+    fn visit_json_array_element_where(&mut self, element: JsonArrayElementWhere<'a>) -> visitor::Result {
+        let mut exprs = element.exprs.into_iter();
+        let (Some(array), Some(key), Some(equals)) = (exprs.next(), exprs.next(), exprs.next()) else {
+            unreachable!("json_array_element_where takes an array, a key and a value")
+        };
+        // Strict mode: a non-array is an error, which `silent` turns into no element (NULL); an
+        // element that is not an object fails its filter and is skipped.
+        self.write("jsonb_path_query_first(")?;
+        self.visit_expression(array)?;
+        self.write(
+            ", 'strict $[*] ? (exists (@.keyvalue() ? (@.key == $k && @.value == $v)))', jsonb_build_object('k', ",
+        )?;
+        self.visit_expression(key)?;
+        self.write("::text, 'v', ")?;
+        self.visit_expression(equals)?;
+        self.write("::text), true)")
+    }
+
     fn visit_collate_c(&mut self, collate: CollateC<'a>) -> visitor::Result {
         self.write("(")?;
         self.visit_expression(*collate.expr)?;
