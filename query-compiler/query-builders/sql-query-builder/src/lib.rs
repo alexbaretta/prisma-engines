@@ -603,3 +603,12 @@ pub fn in_conditions<'a>(
 
     Row::from(columns.to_vec()).in_selection(values).into()
 }
+
+/// Prisma Lossless fork (raw SQL sweep, I-L): quaint's lock clause for a find's row lock.
+pub(crate) fn row_lock_mode(mode: query_structure::RowLockMode) -> quaint::ast::RowLockMode {
+    match mode {
+        query_structure::RowLockMode::Update => quaint::ast::RowLockMode::Update,
+        query_structure::RowLockMode::NoKeyUpdate => quaint::ast::RowLockMode::NoKeyUpdate,
+        query_structure::RowLockMode::Share => quaint::ast::RowLockMode::Share,
+    }
+}

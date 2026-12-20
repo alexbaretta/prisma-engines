@@ -3,8 +3,8 @@ use crate::{
     QueryGraphBuilderError, QueryGraphBuilderResult,
     query_document::{ParsedArgument, ParsedInputMap},
 };
-use query_structure::{JsonElementWhere, JsonOrderPath, JsonTextCollation, QueryArguments, prelude::*};
-use schema::constants::{aggregations, args, filters, metrics, ordering};
+use query_structure::{JsonElementWhere, JsonOrderPath, JsonTextCollation, QueryArguments, RowLockMode, prelude::*};
+use schema::constants::{aggregations, args, filters, metrics, ordering, row_lock};
 use std::convert::TryInto;
 
 /// Expects the caller to know that it is structurally guaranteed that query arguments can be extracted,
@@ -16,6 +16,7 @@ pub fn extract_query_args(
 ) -> QueryGraphBuilderResult<QueryArguments> {
     // Prisma Lossless fork (H-12 P3): applied once the other arguments are known.
     let keyset = super::keyset::KeysetArguments::take_from(&mut arguments);
+    let or_strategy = keyset.or_strategy.is_some();
     let query_args = arguments.into_iter().try_fold(
         QueryArguments::new(model.clone()),
         |result, arg| -> QueryGraphBuilderResult<QueryArguments> {
@@ -64,13 +65,56 @@ pub fn extract_query_args(
                     ..result
                 }),
 
+                args::ROW_LOCK => Ok(QueryArguments {
+                    row_lock: Some(extract_row_lock(arg.value)?),
+                    ..result
+                }),
+
                 _ => Ok(result),
             }
         },
     )?;
 
     let query_args = super::keyset::apply_keyset_arguments(query_args, keyset, model)?;
+    refuse_unordered_row_lock(&query_args, or_strategy)?;
     finalize_arguments(query_args, model)
+}
+
+/// Prisma Lossless fork (raw SQL sweep, I-L): a `rowLock` value.
+pub(crate) fn extract_row_lock(value: ParsedInputValue<'_>) -> QueryGraphBuilderResult<RowLockMode> {
+    match PrismaValue::try_from(value)? {
+        PrismaValue::Enum(mode) if mode == row_lock::UPDATE => Ok(RowLockMode::Update),
+        PrismaValue::Enum(mode) if mode == row_lock::NO_KEY_UPDATE => Ok(RowLockMode::NoKeyUpdate),
+        PrismaValue::Enum(mode) if mode == row_lock::SHARE => Ok(RowLockMode::Share),
+        other => Err(QueryGraphBuilderError::InputError(format!(
+            "`rowLock` takes `update`, `noKeyUpdate` or `share`, found {other:?}."
+        ))),
+    }
+}
+
+/// Prisma Lossless fork (raw SQL sweep, I-L): rows are locked in the statement's order, so a row
+/// lock refuses what would change which rows are locked or in what order: a negative `take` (the
+/// client reverses the rows), `distinct` and `orStrategy` (PostgreSQL refuses `FOR UPDATE` with
+/// `DISTINCT` and `UNION`).
+fn refuse_unordered_row_lock(args: &QueryArguments, or_strategy: bool) -> QueryGraphBuilderResult<()> {
+    if args.row_lock.is_none() {
+        return Ok(());
+    }
+    let other = if args.take.is_reversed() {
+        Some("a negative `take`")
+    } else if args.distinct.is_some() {
+        Some("`distinct`")
+    } else if or_strategy {
+        Some("`orStrategy`")
+    } else {
+        None
+    };
+    match other {
+        Some(other) => Err(QueryGraphBuilderError::InputError(format!(
+            "`rowLock` cannot be combined with {other}: rows are locked in the statement's order."
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// Extracts order by conditions in order of appearance.

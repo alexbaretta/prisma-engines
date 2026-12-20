@@ -1,6 +1,6 @@
 use super::*;
 use crate::EnumType;
-use constants::{filters, itx, json_null, load_strategy, ordering};
+use constants::{filters, itx, json_null, load_strategy, ordering, row_lock};
 use psl::parser_database as db;
 use query_structure::prelude::ParentContainer;
 
@@ -109,6 +109,20 @@ pub fn itx_isolation_levels(ctx: &'_ QuerySchema) -> Option<EnumType> {
     }
 
     Some(EnumType::string(ident, values))
+}
+
+/// Prisma Lossless fork (raw SQL sweep, I-L): `RowLockMode`, on PostgreSQL only.
+pub(crate) fn row_lock_mode(ctx: &QuerySchema) -> Option<EnumType> {
+    ctx.connector.is_postgres().then(|| {
+        EnumType::string(
+            Identifier::new_prisma(IdentifierType::RowLockMode),
+            vec![
+                row_lock::UPDATE.to_owned(),
+                row_lock::NO_KEY_UPDATE.to_owned(),
+                row_lock::SHARE.to_owned(),
+            ],
+        )
+    })
 }
 
 pub(crate) fn relation_load_strategy(ctx: &QuerySchema) -> Option<EnumType> {

@@ -8,7 +8,18 @@ pub(crate) fn find_many(
     model: Model,
     query_schema: &QuerySchema,
 ) -> QueryGraphBuilderResult<ReadQuery> {
-    find_many_with_options(field, model, QueryOptions::none(), query_schema)
+    let query = find_many_with_options(field, model, QueryOptions::none(), query_schema)?;
+    // Prisma Lossless fork (raw SQL sweep, I-L): several rows are locked in the order of the
+    // statement, so a locking findMany states it (without one the lock order is the plan's).
+    if let ReadQuery::ManyRecordsQuery(ManyRecordsQuery { args, .. }) = &query
+        && args.row_lock.is_some()
+        && args.order_by.is_empty()
+    {
+        return Err(QueryGraphBuilderError::InputError(
+            "`rowLock` on `findMany` needs an `orderBy`: rows are locked in the statement's order.".into(),
+        ));
+    }
+    Ok(query)
 }
 
 pub(crate) fn find_many_or_throw(
@@ -20,7 +31,7 @@ pub(crate) fn find_many_or_throw(
 }
 
 #[inline]
-fn find_many_with_options(
+pub(super) fn find_many_with_options(
     field: ParsedField<'_>,
     model: Model,
     options: QueryOptions,

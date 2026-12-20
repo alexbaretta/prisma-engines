@@ -74,6 +74,7 @@ where
         selection_order: vec![],
         options: QueryOptions::none(),
         relation_load_strategy: query_structure::RelationLoadStrategy::Query,
+        row_lock: None,
     });
 
     Query::Read(read_query)

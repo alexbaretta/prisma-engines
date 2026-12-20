@@ -30,10 +30,18 @@ pub(crate) fn relation_load_strategy_argument(ctx: &QuerySchema) -> Option<Input
     })
 }
 
-/// Builds "where" (unique) and "relationLoadStrategy" arguments for the findUnique field.
+/// Prisma Lossless fork (raw SQL sweep, I-L): the root finds' "rowLock" argument, on PostgreSQL.
+pub(crate) fn row_lock_argument(ctx: &QuerySchema) -> Option<InputField<'_>> {
+    enum_types::row_lock_mode(ctx)
+        .map(|row_lock_mode| input_field(args::ROW_LOCK, vec![InputType::Enum(row_lock_mode)], None).optional())
+}
+
+/// Builds "where" (unique), "relationLoadStrategy" and (PostgreSQL) "rowLock" arguments for the
+/// root findUnique fields.
 pub(crate) fn find_unique_arguments(ctx: &QuerySchema, model: Model) -> Vec<InputField<'_>> {
     std::iter::once(where_unique_argument(ctx, model))
         .chain(relation_load_strategy_argument(ctx))
+        .chain(row_lock_argument(ctx))
         .collect()
 }
 

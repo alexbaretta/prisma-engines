@@ -4753,6 +4753,20 @@ mod tests {
                                 }
                               ],
                               "isParameterizable": false
+                            },
+                            {
+                              "name": "rowLock",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "RowLockMode",
+                                  "namespace": "prisma",
+                                  "location": "enumTypes",
+                                  "isList": false
+                                }
+                              ],
+                              "isParameterizable": false
                             }
                           ],
                           "isNullable": true,
@@ -4856,6 +4870,20 @@ mod tests {
                                   "namespace": "prisma",
                                   "location": "enumTypes",
                                   "isList": true
+                                }
+                              ],
+                              "isParameterizable": false
+                            },
+                            {
+                              "name": "rowLock",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "RowLockMode",
+                                  "namespace": "prisma",
+                                  "location": "enumTypes",
+                                  "isList": false
                                 }
                               ],
                               "isParameterizable": false
@@ -4988,6 +5016,20 @@ mod tests {
                                   "type": "AOrStrategyInput",
                                   "namespace": "prisma",
                                   "location": "inputObjectTypes",
+                                  "isList": false
+                                }
+                              ],
+                              "isParameterizable": false
+                            },
+                            {
+                              "name": "rowLock",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "RowLockMode",
+                                  "namespace": "prisma",
+                                  "location": "enumTypes",
                                   "isList": false
                                 }
                               ],
@@ -5224,6 +5266,20 @@ mod tests {
                                 }
                               ],
                               "isParameterizable": false
+                            },
+                            {
+                              "name": "rowLock",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "RowLockMode",
+                                  "namespace": "prisma",
+                                  "location": "enumTypes",
+                                  "isList": false
+                                }
+                              ],
+                              "isParameterizable": false
                             }
                           ],
                           "isNullable": true,
@@ -5246,6 +5302,20 @@ mod tests {
                                   "type": "AWhereUniqueInput",
                                   "namespace": "prisma",
                                   "location": "inputObjectTypes",
+                                  "isList": false
+                                }
+                              ],
+                              "isParameterizable": false
+                            },
+                            {
+                              "name": "rowLock",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "RowLockMode",
+                                  "namespace": "prisma",
+                                  "location": "enumTypes",
                                   "isList": false
                                 }
                               ],
@@ -5356,6 +5426,20 @@ mod tests {
                                 }
                               ],
                               "isParameterizable": false
+                            },
+                            {
+                              "name": "rowLock",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "RowLockMode",
+                                  "namespace": "prisma",
+                                  "location": "enumTypes",
+                                  "isList": false
+                                }
+                              ],
+                              "isParameterizable": false
                             }
                           ],
                           "isNullable": true,
@@ -5459,6 +5543,20 @@ mod tests {
                                   "namespace": "prisma",
                                   "location": "enumTypes",
                                   "isList": true
+                                }
+                              ],
+                              "isParameterizable": false
+                            },
+                            {
+                              "name": "rowLock",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "RowLockMode",
+                                  "namespace": "prisma",
+                                  "location": "enumTypes",
+                                  "isList": false
                                 }
                               ],
                               "isParameterizable": false
@@ -5591,6 +5689,20 @@ mod tests {
                                   "type": "BOrStrategyInput",
                                   "namespace": "prisma",
                                   "location": "inputObjectTypes",
+                                  "isList": false
+                                }
+                              ],
+                              "isParameterizable": false
+                            },
+                            {
+                              "name": "rowLock",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "RowLockMode",
+                                  "namespace": "prisma",
+                                  "location": "enumTypes",
                                   "isList": false
                                 }
                               ],
@@ -5827,6 +5939,20 @@ mod tests {
                                 }
                               ],
                               "isParameterizable": false
+                            },
+                            {
+                              "name": "rowLock",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "RowLockMode",
+                                  "namespace": "prisma",
+                                  "location": "enumTypes",
+                                  "isList": false
+                                }
+                              ],
+                              "isParameterizable": false
                             }
                           ],
                           "isNullable": true,
@@ -5849,6 +5975,20 @@ mod tests {
                                   "type": "BWhereUniqueInput",
                                   "namespace": "prisma",
                                   "location": "inputObjectTypes",
+                                  "isList": false
+                                }
+                              ],
+                              "isParameterizable": false
+                            },
+                            {
+                              "name": "rowLock",
+                              "isRequired": false,
+                              "isNullable": false,
+                              "inputTypes": [
+                                {
+                                  "type": "RowLockMode",
+                                  "namespace": "prisma",
+                                  "location": "enumTypes",
                                   "isList": false
                                 }
                               ],
@@ -7334,6 +7474,14 @@ mod tests {
                       "values": [
                         "id",
                         "b_id"
+                      ]
+                    },
+                    {
+                      "name": "RowLockMode",
+                      "values": [
+                        "update",
+                        "noKeyUpdate",
+                        "share"
                       ]
                     },
                     {

@@ -2,6 +2,8 @@ pub mod args {
     pub const WHERE: &str = "where";
     pub const DATA: &str = "data";
     pub const RELATION_LOAD_STRATEGY: &str = "relationLoadStrategy";
+    /// Prisma Lossless fork (raw SQL sweep, I-L): a root find's row lock (PostgreSQL).
+    pub const ROW_LOCK: &str = "rowLock";
 
     // upsert args
     pub const CREATE: &str = "create";
@@ -225,6 +227,13 @@ pub mod itx {
 }
 
 pub mod deprecation {}
+
+/// Prisma Lossless fork (raw SQL sweep, I-L): the values of `RowLockMode`.
+pub mod row_lock {
+    pub const UPDATE: &str = "update";
+    pub const NO_KEY_UPDATE: &str = "noKeyUpdate";
+    pub const SHARE: &str = "share";
+}
 
 pub mod load_strategy {
     pub const JOIN: &str = "join";

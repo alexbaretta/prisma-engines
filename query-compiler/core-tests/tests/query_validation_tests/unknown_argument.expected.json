@@ -62,6 +62,12 @@
         "typeNames": [
           "UserOrStrategyInput"
         ]
+      },
+      {
+        "name": "rowLock",
+        "typeNames": [
+          "RowLockMode"
+        ]
       }
     ],
     "selectionPath": [

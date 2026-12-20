@@ -276,6 +276,11 @@ pub(crate) trait JoinSelectBuilder {
             .with_filters(args.filter.clone(), Some(table_alias), ctx)
             .with_pagination(args, None)
             .add_traceparent(ctx.traceparent);
+        // Prisma Lossless fork (raw SQL sweep, I-L): only the root model's rows, by its alias.
+        let select = match args.row_lock {
+            Some(mode) => select.lock_rows(crate::row_lock_mode(mode), table_alias.to_string()),
+            None => select,
+        };
 
         (select, table_alias)
     }

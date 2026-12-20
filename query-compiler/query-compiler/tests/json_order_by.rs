@@ -30,8 +30,9 @@ fn compile(provider: &str, arguments: Value) -> Result<String, String> {
     let QueryDocument::Single(query) = doc else {
         panic!("expected a single query");
     };
-    let graph = query_core::with_sync_unevaluated_request_context(|| QueryGraphBuilder::new(&query_schema).build(query))
-        .map_err(|err| err.to_string())?;
+    let graph =
+        query_core::with_sync_unevaluated_request_context(|| QueryGraphBuilder::new(&query_schema).build(query))
+            .map_err(|err| err.to_string())?;
 
     let family = if provider == "sqlite" {
         SqlFamily::Sqlite

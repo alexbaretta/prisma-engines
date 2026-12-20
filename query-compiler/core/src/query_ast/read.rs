@@ -203,6 +203,8 @@ pub struct RecordQuery {
     pub selection_order: Vec<String>,
     pub options: QueryOptions,
     pub relation_load_strategy: RelationLoadStrategy,
+    /// Prisma Lossless fork (raw SQL sweep, I-L): a root findUnique's row lock.
+    pub row_lock: Option<query_structure::RowLockMode>,
 }
 
 #[derive(Debug, Clone)]

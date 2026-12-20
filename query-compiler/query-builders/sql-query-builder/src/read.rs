@@ -88,10 +88,16 @@ impl SelectDefinition for QueryArguments {
             select_ast
         };
 
-        match limit {
-            Some(limit) => (select_ast.limit(limit as usize), aggregation_columns),
-            None => (select_ast, aggregation_columns),
-        }
+        let select_ast = match limit {
+            Some(limit) => select_ast.limit(limit as usize),
+            None => select_ast,
+        };
+        // Prisma Lossless fork (raw SQL sweep, I-L): only the root model's rows, by its table's name.
+        let select_ast = match self.row_lock {
+            Some(mode) => select_ast.lock_rows(crate::row_lock_mode(mode), model.db_name().to_owned()),
+            None => select_ast,
+        };
+        (select_ast, aggregation_columns)
     }
 }
 

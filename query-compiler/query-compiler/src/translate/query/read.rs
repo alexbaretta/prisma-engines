@@ -30,6 +30,7 @@ pub(crate) fn translate_read_query(query: ReadQuery, builder: &dyn QueryBuilder)
                 rq.filter.expect("ReadOne query should always have filter set"),
             ))
             .with_take(Take::One);
+            args.row_lock = rq.row_lock;
 
             let in_memory_ops =
                 in_memory_processing::extract_in_memory_ops(&mut args, rq.relation_load_strategy, &mut rq.nested);

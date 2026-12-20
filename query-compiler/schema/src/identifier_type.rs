@@ -36,6 +36,8 @@ pub enum IdentifierType {
     OrderByToManyAggregateInput(ParentContainer),
     RelationCreateInput(RelationField, RelationField, bool),
     RelationLoadStrategy,
+    /// Prisma Lossless fork (raw SQL sweep, I-L).
+    RowLockMode,
     RelationUpdateInput(RelationField, RelationField, bool),
     ScalarFieldEnum(Model),
     ScalarFilterInput(Model, bool),
@@ -312,6 +314,7 @@ impl std::fmt::Display for IdentifierType {
                 _ => write!(f, "{}UncheckedUpdateManyInput", model.name()),
             },
             IdentifierType::RelationLoadStrategy => write!(f, "RelationLoadStrategy"),
+            IdentifierType::RowLockMode => write!(f, "RowLockMode"),
             IdentifierType::UpdateManyAndReturnOutput(model) => {
                 write!(f, "UpdateMany{}AndReturnOutputType", model.name())
             }

@@ -9,7 +9,7 @@ pub(crate) fn find_first(
     model: Model,
     query_schema: &QuerySchema,
 ) -> QueryGraphBuilderResult<ReadQuery> {
-    let many_query = many::find_many(field, model, query_schema)?;
+    let many_query = many::find_many_with_options(field, model, crate::QueryOptions::none(), query_schema)?;
     try_limit_to_one(many_query)
 }
 

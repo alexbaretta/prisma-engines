@@ -42,6 +42,12 @@ fn find_unique_with_options(
         .map(|arg| arg.value.try_into())
         .transpose()?;
 
+    let row_lock = field
+        .arguments
+        .lookup(args::ROW_LOCK)
+        .map(|arg| extractors::extract_row_lock(arg.value))
+        .transpose()?;
+
     let name = field.name;
     let alias = field.alias;
     let (selected_fields, selection_order, nested) =
@@ -59,5 +65,6 @@ fn find_unique_with_options(
         selection_order,
         options,
         relation_load_strategy,
+        row_lock,
     }))
 }

@@ -77,10 +77,12 @@ fn find_first_field(ctx: &QuerySchema, model: Model) -> OutputField<'_> {
     field(
         field_name,
         move || {
-            arguments::ManyRecordsSelectionArgumentsBuilder::new(ctx, cloned_model)
+            let mut args = arguments::ManyRecordsSelectionArgumentsBuilder::new(ctx, cloned_model)
                 .include_distinct()
                 .include_relation_load_strategy()
-                .build()
+                .build();
+            args.extend(arguments::row_lock_argument(ctx));
+            args
         },
         OutputType::object(objects::model::model_object_type(ctx, model.clone())),
         Some(QueryInfo {
@@ -101,10 +103,12 @@ fn find_first_or_throw_field(ctx: &QuerySchema, model: Model) -> OutputField<'_>
     field(
         field_name,
         move || {
-            arguments::ManyRecordsSelectionArgumentsBuilder::new(ctx, model)
+            let mut args = arguments::ManyRecordsSelectionArgumentsBuilder::new(ctx, model)
                 .include_distinct()
                 .include_relation_load_strategy()
-                .build()
+                .build();
+            args.extend(arguments::row_lock_argument(ctx));
+            args
         },
         OutputType::object(objects::model::model_object_type(ctx, cloned_model)),
         Some(QueryInfo {
@@ -130,6 +134,7 @@ fn find_many_field(ctx: &QuerySchema, model: Model) -> OutputField<'_> {
                 .include_relation_load_strategy()
                 .build();
             args.extend(keyset);
+            args.extend(arguments::row_lock_argument(ctx));
             args
         },
         OutputType::list(InnerOutputType::Object(object_type)),

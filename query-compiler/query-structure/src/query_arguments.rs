@@ -30,6 +30,20 @@ pub struct QueryArguments {
     pub ignore_skip: bool,
     pub ignore_take: bool,
     pub relation_load_strategy: Option<RelationLoadStrategy>,
+    /// Prisma Lossless fork (raw SQL sweep, I-L): lock the selected rows of the root model
+    /// (PostgreSQL). Only a root find takes one.
+    pub row_lock: Option<RowLockMode>,
+}
+
+/// Prisma Lossless fork (raw SQL sweep, I-L): the strength of a find's row lock.
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub enum RowLockMode {
+    /// `FOR UPDATE`.
+    Update,
+    /// `FOR NO KEY UPDATE`.
+    NoKeyUpdate,
+    /// `FOR SHARE`.
+    Share,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
@@ -121,6 +135,7 @@ impl std::fmt::Debug for QueryArguments {
             .field("ignore_skip", &self.ignore_skip)
             .field("ignore_take", &self.ignore_take)
             .field("relation_load_strategy", &self.relation_load_strategy)
+            .field("row_lock", &self.row_lock)
             .finish()
     }
 }
@@ -138,6 +153,7 @@ impl QueryArguments {
             ignore_take: false,
             ignore_skip: false,
             relation_load_strategy: None,
+            row_lock: None,
         }
     }
 
@@ -366,6 +382,7 @@ impl QueryArguments {
                 let ignore_skip = self.ignore_skip;
                 let ignore_take = self.ignore_take;
                 let relation_load_strategy = self.relation_load_strategy;
+                let row_lock = self.row_lock;
 
                 filter
                     .batched(chunk_size)
@@ -381,6 +398,7 @@ impl QueryArguments {
                         ignore_skip,
                         ignore_take,
                         relation_load_strategy,
+                        row_lock,
                     })
                     .collect()
             }
